@@ -2,7 +2,7 @@
 
 JARVIS is an open-source, local-first personal AI operating system. The initial target is Android, with a platform-independent cognitive core and permissioned device capabilities.
 
-> **Project status:** cognitive orchestration and local document-ingestion foundations are implemented. The Android app now uses the Storage Access Framework to accept an explicitly selected file. TXT and Markdown content is extracted, deterministically chunked and stored locally in Room. PDF selection and permission retention work, but PDF text extraction is not yet implemented. Retrieval, evidence-backed answers and optional online research remain the next milestones. Scanned-PDF OCR, voice, autonomous phone control, laptop agents and cloud orchestration are out of scope for the first milestone.
+> **Project status:** cognitive orchestration and local document-ingestion foundations are implemented. The Android app now uses the Storage Access Framework to accept an explicitly selected file. PDF, TXT and Markdown text is extracted, deterministically chunked and stored locally in Room. PDF extraction preserves one-based page provenance; scanned/image-only PDFs are detected as having no selectable text and OCR remains disabled. Retrieval, evidence-backed answers and optional online research remain the next milestones. OCR for scanned PDFs, voice, autonomous phone control, laptop agents and cloud orchestration remain deferred.
 
 ## Principles
 
@@ -38,7 +38,7 @@ This initial scaffold intentionally avoids selecting a production model or onlin
 1. Cognitive core, state machine, action pipeline and Room-backed task/plan persistence.
 2. Android Storage Access Framework integration for user-selected documents (implemented for single-file selection with persisted read permission and a 25 MiB import limit).
 3. TXT/Markdown extraction, source-preserving passage chunking and transactional Room persistence (implemented).
-4. PDF text extraction with page-level provenance (not yet implemented; PDF selection is accepted but not indexed).
+4. PDF text extraction with page-level provenance (implemented with PDFBox-Android; scanned-PDF OCR remains deferred).
 5. Local full-text retrieval and evidence lookup.
 6. Structured model gateway with evidence IDs.
 7. Citation verification and answer presentation.
