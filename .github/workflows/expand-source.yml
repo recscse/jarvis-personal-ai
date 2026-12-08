@@ -1,0 +1,73 @@
+name: Expand staged JARVIS source snapshot
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  expand-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check for staged source payload
+        id: payload
+        shell: bash
+        run: |
+          if [[ -f source-payload/part00 ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Expand and commit source tree
+        if: steps.payload.outputs.present == 'true'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64
+          import io
+          import pathlib
+          import tarfile
+
+          payload_dir = pathlib.Path("source-payload")
+          parts = sorted(payload_dir.glob("part[0-9][0-9]"))
+          if len(parts) != 5:
+              raise SystemExit(f"Expected 5 payload parts, found {len(parts)}")
+
+          encoded = "".join(part.read_text(encoding="ascii") for part in parts)
+          archive_bytes = base64.b64decode(encoded, validate=True)
+
+          with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:
+              members = archive.getmembers()
+              for member in members:
+                  path = pathlib.PurePosixPath(member.name)
+                  if path.is_absolute() or ".." in path.parts:
+                      raise SystemExit(f"Unsafe archive path: {member.name}")
+                  if member.issym() or member.islnk() or member.isdev() or member.isfifo():
+                      raise SystemExit(f"Unsupported archive entry: {member.name}")
+              archive.extractall(path=".", members=members)
+
+          import shutil
+          shutil.rmtree(payload_dir)
+          workflow = pathlib.Path(".github/workflows/expand-source.yml")
+          workflow.unlink(missing_ok=True)
+          try:
+              workflow.parent.rmdir()
+              workflow.parent.parent.rmdir()
+          except OSError:
+              pass
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: sync complete JARVIS source tree"
+            git push origin main
+          fi
