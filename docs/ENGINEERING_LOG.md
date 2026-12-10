@@ -270,3 +270,12 @@ The next actionable gate after context compaction is real Android/Gradle verific
 - The first hosted run (PR #3, run 48511983890) failed in the `Set up Android SDK` step before Gradle or tests started; all later build steps were skipped. This is an action-bootstrap failure, not evidence of a Kotlin, LiteRT-LM or Room compilation failure.
 - Updated workflow dependencies to current Node 24-compatible major releases: checkout v7, setup-java v6, setup-android v4, setup-gradle v6 and upload-artifact v7.
 - The exact action error text was not available through the GitHub run summary, so the failure cause is not asserted beyond the failing step. The next hosted run must verify this correction and then expose any actual Gradle/API/KSP errors.
+
+
+### CI follow-up — Kotlin 2.3 coroutine-lock compilation
+
+- The first complete toolchain run (run 48512273362) passed Android SDK setup and Gradle 8.13 setup, then failed at `:core:compileKotlin` before tests or Android compilation.
+- Exact compiler errors were reported at `ConversationOrchestrator.kt` lines 38, 47 and 64: "Suspension functions can only be called within coroutine body." The affected calls were `model.resetConversation()` and `model.generate(...)` inside `Mutex.withLock`'s non-suspending action lambda.
+- Replaced `withLock` with explicit `turnMutex.lock()` plus `try/finally` `unlock()` in both `respond` and `resetConversation`. This retains serialized turn/reset ownership while allowing the gateway's suspend functions to execute in the suspending caller.
+- Local Kotlin 1.9 production compilation passed. All 85 core test methods passed in the local reflection harness with the test resources on its classpath; this is still not a Gradle/JUnit run and does not replace the hosted Kotlin 2.3 compile.
+- Next: rerun hosted CI; only after `:core:test` passes will `:app:assembleDebug` test actual LiteRT-LM and Room/KSP compilation.
