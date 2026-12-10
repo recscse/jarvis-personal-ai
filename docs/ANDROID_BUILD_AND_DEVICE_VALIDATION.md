@@ -62,6 +62,7 @@ Fixed prompt set (no personal data): "Hello, who are you?"; "Explain in two sent
 
 | Date | Phone / OS | Model (SHA-256 prefix) | Backend | Load | TTFT (median) | Chars/s (median) | Peak PSS | Notes |
 |---|---|---|---|---|---|---|---|---|
+| 2026-12-10 | vivo V2334 (MT6886) / Android 16 | Qwen3-0.6B (c5f39b41) | CPU | 2.3 s warm (first import 35–73 s incl. cache build and a duplicate-load bug, fixed) | 7.8 s | 18.2 with `/no_think`; 3.3 with thinking | ~1.8 GB during generation | Single prompt "Explain in two sentences what a CPU does." Thinking mode was 5.5× slower; `/no_think` now default. GPU not yet measured. Battery 100%, 29.6 °C. |
 
 ## Explicitly out of scope for this gate
 

@@ -33,8 +33,11 @@ class LiteRtLocalConversationRuntime(
     private val onStatus: (String, Boolean, Boolean) -> Unit,
     private val onComplete: (String) -> Unit,
     private val onError: (String) -> Unit,
-    private val settings: ModelRuntimeSettings = ModelRuntimeSettings()
+    initialSettings: ModelRuntimeSettings = ModelRuntimeSettings()
 ) : ConversationalModelGateway {
+    @Volatile var settings: ModelRuntimeSettings = initialSettings
+        private set
+    private var loadedBackend: InferenceBackend? = null
     private val appContext = context.applicationContext
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "jarvis-local-llm").apply { isDaemon = true }
@@ -52,11 +55,16 @@ class LiteRtLocalConversationRuntime(
     @Volatile private var busy = false
     @Volatile private var cancellationRequested = false
 
+    /** Applies new settings; a backend change reloads the model on the next [load]. */
+    fun updateSettings(newSettings: ModelRuntimeSettings) {
+        settings = newSettings
+    }
+
     fun load(modelPath: String) {
         if (closed.get()) return
         scope.launch {
             mutex.withLock {
-                if (loadedModelPath == modelPath && ready) return@withLock
+                if (loadedModelPath == modelPath && ready && loadedBackend == settings.backend) return@withLock
                 ready = false
                 onStatus("Preparing local model…", false, busy)
                 closeLoadedResources()
@@ -90,6 +98,7 @@ class LiteRtLocalConversationRuntime(
                 try {
                     conversation = candidate.createConversation(conversationConfig())
                     loadedModelPath = modelPath
+                    loadedBackend = settings.backend
                     ready = true
                     val loadMillis = SystemClock.elapsedRealtime() - loadStartedAt
                     Log.i(PERF_TAG, "event=model_load backend=${settings.backend} load_ms=$loadMillis model_bytes=${File(modelPath).length()}")
@@ -120,7 +129,7 @@ class LiteRtLocalConversationRuntime(
                     val startedAt = SystemClock.elapsedRealtime()
                     var firstChunkAt = -1L
                     try {
-                        activeConversation.sendMessageAsync(prompt).collect { chunk ->
+                        activeConversation.sendMessageAsync(prompt + settings.userTurnSuffix).collect { chunk ->
                             if (firstChunkAt < 0) firstChunkAt = SystemClock.elapsedRealtime()
                             val remaining = settings.maxResponseCharacters - response.length
                             if (remaining > 0) {
@@ -198,6 +207,7 @@ class LiteRtLocalConversationRuntime(
         conversation = null
         engine = null
         loadedModelPath = null
+        loadedBackend = null
         try {
             previousConversation?.close()
         } finally {

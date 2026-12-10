@@ -45,6 +45,11 @@ Format: ID, date, status, decision, reason, consequences.
 - **Decision:** Push-to-talk remains the activation mode until foreground voice is verified on the target phone. A wake word is then added through a visible microphone foreground service; the default-assistant entry (power-button long press) may come earlier.
 - **Reason:** Background microphone use costs battery and needs Android's visible-service rules; Vivo battery management must be measured.
 
+## D-008 — Owner prioritises always-on "Hey JARVIS" listening (2026-12-10) — Decided, supersedes the timing in D-006
+
+- **Decision:** The owner wants JARVIS to listen continuously and respond whenever addressed, without tapping. Hands-free conversation mode (one tap, then back-and-forth until "stop"/"bye"/silence) is the first step; a wake word in a visible microphone foreground service is the next voice milestone, ahead of the earlier "after foreground voice is reliable" timing.
+- **Constraints kept:** visible foreground-service notification while listening; wake-word detection on-device only; no audio stored; battery impact measured on the target phone before enabling by default; lock-screen tiers in `docs/ARCHITECTURE.md` §6 still apply.
+
 ## D-007 — Name "JARVIS" is for personal use (2026-12-10) — Decided
 
 - **Decision:** "JARVIS" is acceptable for this personal project. Choose a distinct name before any public app-store release.
