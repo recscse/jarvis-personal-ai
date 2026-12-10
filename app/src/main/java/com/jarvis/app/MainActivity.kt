@@ -35,6 +35,9 @@ import com.jarvis.app.data.PdfDocumentExtractor
 import com.jarvis.app.data.JarvisDatabase
 import com.jarvis.app.data.RoomDocumentRepository
 import com.jarvis.app.data.SelectedDocument
+import com.jarvis.app.model.InferenceBackend
+import com.jarvis.app.model.ModelRuntimeSettings
+import com.jarvis.app.voice.VoiceSettings
 import com.jarvis.app.model.LiteRtLocalConversationRuntime
 import com.jarvis.app.model.LocalModelFileStore
 import com.jarvis.app.voice.OnDeviceVoiceController
@@ -54,6 +57,9 @@ import com.jarvis.core.orchestration.CentralTaskEntryResult
 import com.jarvis.core.conversation.toConversationEvidence
 
 private data class ChatEntry(val role: String, val text: String)
+
+private const val SETTINGS_PREFS = "jarvis_settings"
+private const val KEY_USE_GPU = "use_gpu"
 
 class MainActivity : ComponentActivity() {
     private lateinit var documentImport: DocumentImportUseCase
@@ -86,6 +92,10 @@ class MainActivity : ComponentActivity() {
     private var chatTranscript by mutableStateOf(emptyList<ChatEntry>())
     private var chatSources by mutableStateOf(emptyList<ConversationEvidence>())
     private var speakWhenComplete = false
+    private val voiceSettings = VoiceSettings()
+    private var conversationMode by mutableStateOf(false)
+    private var silentTurns = 0
+    private var useGpu by mutableStateOf(false)
 
     private val documentPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) {
@@ -137,7 +147,10 @@ class MainActivity : ComponentActivity() {
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startVoiceListening()
-        else voiceStatus = "Microphone permission was denied. Voice search is unavailable until permission is granted."
+        else {
+            voiceStatus = "Microphone permission was denied. Voice search is unavailable until permission is granted."
+            conversationMode = false
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -151,8 +164,10 @@ class MainActivity : ComponentActivity() {
             modelGateway = DeterministicExtractiveModelGateway()
         )
         modelFileStore = LocalModelFileStore(applicationContext)
+        useGpu = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).getBoolean(KEY_USE_GPU, false)
         localModelRuntime = LiteRtLocalConversationRuntime(
             context = applicationContext,
+            initialSettings = ModelRuntimeSettings(backend = if (useGpu) InferenceBackend.GPU else InferenceBackend.CPU),
             onStatus = { status, ready, busy ->
                 runOnUiThread {
                     modelStatus = status
@@ -216,13 +231,24 @@ class MainActivity : ComponentActivity() {
                 searchQuery = transcript
                 voiceListening = false
                 voiceStatus = "Heard: $transcript"
-                askJarvis(transcript, speakReply = true)
+                if (conversationMode && voiceSettings.isEndPhrase(transcript)) {
+                    endConversation(spoken = true)
+                } else {
+                    silentTurns = 0
+                    askJarvis(transcript, speakReply = true)
+                }
             },
             onError = { message ->
-                voiceListening = false
-                voiceSpeaking = false
-                voiceStatus = message
-            }
+                runOnUiThread {
+                    voiceListening = false
+                    voiceSpeaking = false
+                    voiceStatus = message
+                    if (conversationMode) endConversation(spoken = false)
+                }
+            },
+            settings = voiceSettings,
+            onSpeechFinished = { runOnUiThread { continueConversation() } },
+            onNoSpeech = { message -> runOnUiThread { handleNoSpeech(message) } }
         )
         enableEdgeToEdge()
         setContent { JarvisHome() }
@@ -236,11 +262,64 @@ class MainActivity : ComponentActivity() {
         voiceController?.startListening()
     }
 
+    /** Hands-free mode: JARVIS listens, answers aloud, then listens again until an end phrase, silence or Stop. */
+    private fun startConversation() {
+        if (!modelReady) {
+            modelStatus = "Load a local .litertlm model before starting a conversation."
+            return
+        }
+        conversationMode = true
+        silentTurns = 0
+        val controller = voiceController
+        if (controller != null && controller.canSpeak()) controller.speak(voiceSettings.conversationGreeting)
+        else startVoiceListening()
+    }
+
+    private fun endConversation(spoken: Boolean) {
+        conversationMode = false
+        silentTurns = 0
+        voiceController?.cancelListening()
+        voiceListening = false
+        if (spoken && voiceController?.canSpeak() == true) voiceController?.speak(voiceSettings.conversationFarewell)
+        voiceStatus = "Conversation ended."
+    }
+
+    private fun continueConversation() {
+        voiceSpeaking = false
+        if (!conversationMode || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (modelBusy || taskEntryBusy || voiceListening) return
+        window.decorView.postDelayed({
+            if (conversationMode && !voiceListening && !modelBusy && !taskEntryBusy &&
+                lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            ) startVoiceListening()
+        }, voiceSettings.relistenDelayMillis)
+    }
+
+    private fun handleNoSpeech(message: String) {
+        voiceListening = false
+        voiceStatus = message
+        if (!conversationMode) return
+        silentTurns += 1
+        if (silentTurns >= voiceSettings.maxSilentTurns) endConversation(spoken = true)
+        else window.decorView.postDelayed({
+            if (conversationMode && !voiceListening && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) startVoiceListening()
+        }, voiceSettings.relistenDelayMillis * 2)
+    }
+
+    private fun setGpuEnabled(enabled: Boolean) {
+        useGpu = enabled
+        getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_USE_GPU, enabled).apply()
+        val runtime = localModelRuntime ?: return
+        runtime.updateSettings(runtime.settings.copy(backend = if (enabled) InferenceBackend.GPU else InferenceBackend.CPU))
+        modelFileStore.savedModel()?.let { runtime.load(it.absolutePath) }
+    }
+
     private fun askJarvis(message: String, speakReply: Boolean = false) {
         val question = message.trim()
         if (question.isBlank()) return
         if (!modelReady) {
             modelStatus = "Load a local .litertlm model before starting a conversation."
+            conversationMode = false
             if (speakReply) voiceController?.speak(modelStatus)
             return
         }
@@ -283,6 +362,9 @@ class MainActivity : ComponentActivity() {
                 modelStatus = messageText
                 modelBusy = false
                 speakWhenComplete = false
+                if (speakReply && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    voiceController?.speak("Sorry, I could not answer that.")
+                }
             } finally {
                 taskEntryBusy = false
             }
@@ -339,6 +421,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        conversationMode = false
         voiceController?.cancelListening()
         voiceController?.stopSpeaking()
         localModelRuntime?.cancelCurrentGeneration()
@@ -383,6 +466,9 @@ class MainActivity : ComponentActivity() {
                 Text(modelFileName, style = MaterialTheme.typography.bodySmall)
                 Text("JARVIS runs the selected .litertlm model locally. Model weights are not bundled or downloaded. Start with a small quantized model and benchmark it on this phone.", style = MaterialTheme.typography.bodySmall)
                 Text(modelStatus, style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { setGpuEnabled(!useGpu) }, enabled = !modelBusy && !taskEntryBusy && !conversationMode) {
+                    Text(if (useGpu) "Inference: GPU (tap to use CPU)" else "Inference: CPU (tap to try GPU)")
+                }
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -396,6 +482,23 @@ class MainActivity : ComponentActivity() {
                 ) { Text(if (modelBusy) "Thinking…" else "Ask JARVIS") }
                 Button(onClick = { searchDocuments(searchQuery, speakResult = false) }, enabled = searchQuery.isNotBlank()) {
                     Text("Search documents only")
+                }
+                Button(
+                    onClick = { if (conversationMode) endConversation(spoken = false) else startConversation() },
+                    enabled = modelReady && (conversationMode || (!modelBusy && !taskEntryBusy))
+                ) {
+                    Text(if (conversationMode) "End conversation" else "Start conversation (hands-free)")
+                }
+                if (conversationMode) {
+                    Text(
+                        when {
+                            voiceListening -> "Conversation: listening… say \"stop\" or \"bye\" to end."
+                            modelBusy || taskEntryBusy -> "Conversation: thinking…"
+                            voiceSpeaking -> "Conversation: speaking…"
+                            else -> "Conversation: active"
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
                 Button(
                     onClick = {

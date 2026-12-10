@@ -375,3 +375,24 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - Bug found on device: with targetSdk 35 on Android 15+, the app is drawn edge-to-edge and the title overlapped the status bar while bottom text ran under the navigation bar.
 - Fix: call `enableEdgeToEdge()` and apply `safeDrawingPadding()` (system bars + display cutout + IME) to the home screen scroll container in `MainActivity.kt`.
 - Verification: `./gradlew :app:assembleDebug` passed; reinstalled on the device and confirmed by screenshots that the title clears the status bar and content ends above the navigation bar.
+
+## 2026-12-10 — Assistant architecture docs, runtime settings and performance logging
+
+- Selected task: give every coding assistant a durable design to work from, remove hardcoded model settings, and make on-device performance measurable.
+- Added `docs/ARCHITECTURE.md` (target system, Built/Partial/Planned status, reasoning loop, capability contract, lock-screen tiers, laptop companion, configuration rules), `docs/DECISIONS.md` (D-001…D-007; D-004 OTP access is **pending owner decision**), `docs/MODEL_TRAINING.md` (what the owner trains, data format and rules, evaluation targets, deployment to phone).
+- Updated `AGENTS.md` (bootstrap reading list; configuration-over-hardcoding and numbers-only logging invariants), `docs/AI_AGENT_START_HERE.md` (JDK 21, Gradle wrapper, current baseline), `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md` (benchmark protocol, results table, checked items), `docs/LOCAL_MODEL_RUNTIME.md`, `docs/IMPLEMENTATION_PLAN.md`, `README.md` (stale JDK 17 / Gradle 8.13 references).
+- Code: added `ModelRuntimeSettings` (backend CPU/GPU, sampling, response limit, persona) and made `LiteRtLocalConversationRuntime` use it; added `JarvisPerf` logs for model load and generation timing (numbers only).
+- Verification: `./gradlew :app:assembleDebug` passed; APK installed on the target phone. Qwen3-0.6B `.litertlm` (litert-community, Apache-2.0, SHA-256 c5f39b41…f2108, verified against the publisher's hash) copied to the phone's Downloads. Model load and generation on device: pending owner selecting the file in the app (NOT VERIFIED yet).
+- Next: record the first device benchmark row; then tool-call schema export and scoring harness (MODEL_TRAINING §7), then the first real capability (open app).
+
+## 2026-12-10 — First on-device model run; hands-free conversation mode; voice and speed fixes
+
+- Device: vivo V2334 (MT6886), Android 16. Model: Qwen3-0.6B `.litertlm` (SHA-256 c5f39b41…), CPU backend.
+- Bug found and fixed: screen rotation/resize recreated `MainActivity`, starting a second and third concurrent model load (3 engines, 35–73 s loads, swap use). Fix: `android:configChanges` for orientation/size/layout/density/uiMode (Compose handles these). Verified: rotating no longer recreates the activity; one load, 2.3 s warm.
+- Measured: thinking mode TTFT 8.8 s, 3.3 chars/s, 62.6 s total; with Qwen3 `/no_think`, 18.2 chars/s, 20.4 s total (5.5× faster). `ModelRuntimeSettings.userTurnSuffix` now defaults to " /no_think" (configurable). TTFT ~7.8 s remains too slow; GPU backend now selectable in-app for measurement (`uses-native-library` OpenCL entries added).
+- Prompt fix: with no document evidence, the prompt now tells the model to answer from general knowledge and not mention documents (it previously appended "Available documents do not provide enough evidence" to general answers). New core test; 88 core tests pass.
+- Voice: `VoiceSettings` (preferred voice locales en-GB > en-IN > en-US, preferred voice name, rate 0.95, pitch 0.92, end phrases, silence limit, greeting/farewell). Voice selection now ranks installed offline voices by locale preference, quality and latency; installed voices are logged under `JarvisVoice` (names only). The phone has no en-GB offline voice installed; en-IN selected.
+- New hands-free conversation mode: one tap → greeting → listen → answer aloud → listen again, ending on an end phrase ("stop", "bye", …), repeated silence, error or Stop. Recogniser "busy" after a no-speech result is treated as transient and relistening is delayed. Verified on device: greeting, listening, recognition of "bye" and spoken farewell.
+- Decision D-008 recorded: owner prioritises always-on wake word.
+- NOT VERIFIED: multi-turn spoken conversation quality, Hindi/Hinglish recognition, GPU backend, battery over time.
+- Next: wake word "Hey JARVIS" (foreground service), then tool calling with first capabilities (open app, search imported files by voice), then OTP per D-004 once decided.

@@ -1,0 +1,55 @@
+# JARVIS decision record
+
+Durable product and engineering decisions. Coding assistants must follow **Decided** entries and must not implement anything that depends on a **Pending** entry until the owner decides it. To change a decision, add a new entry that supersedes the old one; do not rewrite history.
+
+Format: ID, date, status, decision, reason, consequences.
+
+---
+
+## D-001 — Build toolchain uses JDK 21 (2026-12-10) — Decided
+
+- **Decision:** Core and app compile with a JDK 21 toolchain; Android CI uses JDK 21. The repository Gradle wrapper (8.14.3) is the only supported way to build.
+- **Reason:** JDK 21 is the installed and supported JDK on the owner's machine; JDK 17 is not installed.
+- **Consequences:** Build with `./gradlew`; do not pin a separate Gradle in CI.
+
+## D-002 — The brain is a pretrained small language model, specialised by fine-tuning (2026-12-10) — Decided
+
+- **Decision:** The on-device brain is a pretrained, instruction-tuned SLM of roughly 1–4B parameters, run through LiteRT-LM. Candidates: Gemma 3n (E2B/E4B), Qwen3 (0.6B/1.7B/4B). The owner specialises it with LoRA/QLoRA fine-tuning for tool calling, persona and English/Hindi/Hinglish.
+- **Reason:** Models trained from scratch at personal scale (microGPT, nanoGPT, nanochat) are far weaker than pretrained models of the same size. They remain learning projects, not the production brain.
+- **Consequences:** The app must load any compatible `.litertlm` file the owner selects; no model is bundled or hardcoded. A default is chosen only from measured device benchmarks (see `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md`).
+
+## D-003 — Voice identity is original or properly licensed (2026-12-10) — Decided
+
+- **Decision:** JARVIS's voice is either trained from recordings of a consenting speaker (the owner, a consenting friend, or a licensed voice artist), an openly licensed voice/dataset with its terms met, or a blend of licensed voices. A calm, British-butler *style* is allowed.
+- **Reason:** Cloning a real person's voice (including film actors) without permission is impersonation.
+- **Consequences:** Record speaker consent/licence alongside any voice model. Never commit voice recordings or consent documents to this repository.
+
+## D-004 — OTP access and lock-screen behaviour (2026-12-10) — **Pending owner decision**
+
+- **Question:** May JARVIS read incoming SMS or notifications to find OTPs, and how may it reveal them?
+- **Options proposed:**
+  - A. When locked: announce only ("an OTP from HDFC arrived"); reveal the code only when unlocked.
+  - B. Speak the code only through paired Bluetooth earbuds.
+  - C. Send the code to the paired laptop over the authenticated channel.
+  - D. Speak the code aloud while locked (not recommended: anyone nearby can obtain it).
+- **Recommendation:** A + B + C. In every option the code is held in memory only, expires within minutes, and is never persisted, logged or used for training.
+- **Blocked until decided:** SMS/notification reading, OTP capability, laptop OTP relay.
+
+## D-005 — Configuration over hardcoding (2026-12-10) — Decided
+
+- **Decision:** Model, backend, sampling, persona, limits, retrieval sizes and tool availability are configuration with validated defaults. The tool list shown to the model is generated from capability manifests.
+- **Consequences:** New code must not embed these values inline. Existing fixed values migrate when their code is next changed (see `docs/ARCHITECTURE.md` §8).
+
+## D-006 — Wake word after reliable foreground voice (2026-12-10) — Decided
+
+- **Decision:** Push-to-talk remains the activation mode until foreground voice is verified on the target phone. A wake word is then added through a visible microphone foreground service; the default-assistant entry (power-button long press) may come earlier.
+- **Reason:** Background microphone use costs battery and needs Android's visible-service rules; Vivo battery management must be measured.
+
+## D-008 — Owner prioritises always-on "Hey JARVIS" listening (2026-12-10) — Decided, supersedes the timing in D-006
+
+- **Decision:** The owner wants JARVIS to listen continuously and respond whenever addressed, without tapping. Hands-free conversation mode (one tap, then back-and-forth until "stop"/"bye"/silence) is the first step; a wake word in a visible microphone foreground service is the next voice milestone, ahead of the earlier "after foreground voice is reliable" timing.
+- **Constraints kept:** visible foreground-service notification while listening; wake-word detection on-device only; no audio stored; battery impact measured on the target phone before enabling by default; lock-screen tiers in `docs/ARCHITECTURE.md` §6 still apply.
+
+## D-007 — Name "JARVIS" is for personal use (2026-12-10) — Decided
+
+- **Decision:** "JARVIS" is acceptable for this personal project. Choose a distinct name before any public app-store release.

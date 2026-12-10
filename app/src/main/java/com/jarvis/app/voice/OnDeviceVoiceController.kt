@@ -10,6 +10,7 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import android.util.Log
 import java.util.Locale
 
 /** Lifecycle-bound, on-device-only speech adapter; never falls back to network speech. */
@@ -17,7 +18,12 @@ class OnDeviceVoiceController(
     context: Context,
     private val onStatus: (String) -> Unit,
     private val onTranscript: (String) -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val settings: VoiceSettings = VoiceSettings(),
+    /** Called on a background thread when an utterance finishes playing (not when stopped). */
+    private val onSpeechFinished: () -> Unit = {},
+    /** Called when the recogniser heard no usable speech; defaults to [onError]. */
+    private val onNoSpeech: (String) -> Unit = onError
 ) {
     private val appContext = context.applicationContext
     private var speechRecognizer: SpeechRecognizer? = null
@@ -39,6 +45,9 @@ class OnDeviceVoiceController(
     }
 
     fun isListening(): Boolean = speechRecognizer != null
+
+    /** True when an offline voice is configured, so [speak] will play and later report completion. */
+    fun canSpeak(): Boolean = !destroyed && ttsReady && selectedOfflineVoice != null
 
     fun startListening() {
         if (destroyed) return
@@ -65,7 +74,13 @@ class OnDeviceVoiceController(
             override fun onEndOfSpeech() = onStatus("Processing speech on this device…")
             override fun onError(error: Int) {
                 releaseRecognizer()
-                this@OnDeviceVoiceController.onError(recognitionErrorMessage(error))
+                val message = recognitionErrorMessage(error)
+                Log.i(VOICE_TAG, "recognition error code=$error")
+                // No speech, or the service still releasing the previous session: both are transient in conversation.
+                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                    error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                ) onNoSpeech(message)
+                else this@OnDeviceVoiceController.onError(message)
             }
             override fun onResults(results: Bundle?) {
                 val transcript = results
@@ -73,7 +88,7 @@ class OnDeviceVoiceController(
                     ?.firstOrNull()
                     ?.trim()
                 releaseRecognizer()
-                if (transcript.isNullOrBlank()) this@OnDeviceVoiceController.onError("I could not recognize that. Please try again.")
+                if (transcript.isNullOrBlank()) onNoSpeech("I could not recognize that. Please try again.")
                 else onTranscript(transcript)
             }
             override fun onPartialResults(partialResults: Bundle?) = Unit
@@ -137,16 +152,12 @@ class OnDeviceVoiceController(
     private fun configureOfflineVoice() {
         val engine = textToSpeech ?: return
         val deviceLocale = Locale.getDefault()
-        val candidates = engine.voices.orEmpty()
-            .filterNot { it.isNetworkConnectionRequired }
-            .sortedBy { voice ->
-                when {
-                    voice.locale == deviceLocale -> 0
-                    voice.locale.language == deviceLocale.language -> 1
-                    else -> 2
-                }
-            }
-        val selected = candidates.firstOrNull { it.locale.language == deviceLocale.language }
+        val voices = engine.voices.orEmpty()
+        // Voice names and qualities only; no user content. Helps choose a preferredVoiceName.
+        voices.filterNot { it.isNetworkConnectionRequired }
+            .sortedBy { it.name }
+            .forEach { Log.i(VOICE_TAG, "voice name=${it.name} locale=${it.locale.toLanguageTag()} quality=${it.quality} latency=${it.latency} installed=${TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()}") }
+        val selected = settings.selectVoice(voices, deviceLocale)
         if (selected == null) {
             ttsReady = false
             onStatus("No installed offline text-to-speech voice is available. Install a voice pack to enable spoken replies.")
@@ -161,11 +172,17 @@ class OnDeviceVoiceController(
             onStatus("The installed offline voice is not supported by the speech engine.")
             return
         }
+        engine.setSpeechRate(settings.speechRate)
+        engine.setPitch(settings.pitch)
         selectedOfflineVoice = selected
         ttsReady = true
+        Log.i(VOICE_TAG, "selected voice=${selected.name} locale=${selected.locale.toLanguageTag()} quality=${selected.quality}")
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) = onStatus("Speaking…")
-            override fun onDone(utteranceId: String?) = onStatus("Ready")
+            override fun onDone(utteranceId: String?) {
+                onStatus("Ready")
+                if (!destroyed) onSpeechFinished()
+            }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) = this@OnDeviceVoiceController.onError("Offline speech output failed.")
             override fun onError(utteranceId: String?, errorCode: Int) = this@OnDeviceVoiceController.onError("Offline speech output failed ($errorCode).")
@@ -195,4 +212,6 @@ class OnDeviceVoiceController(
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "The speech recognizer is busy. Please try again."
         else -> "Speech recognition failed (code $error)."
     }
+
+    private companion object { const val VOICE_TAG = "JarvisVoice" }
 }

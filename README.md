@@ -40,7 +40,7 @@ The step's postcondition verifies that a non-empty response was generated and du
 
 ## Automated Android build gate
 
-GitHub Actions now runs the real Gradle core test task and Android debug APK build for pull requests to `main` and pushes to `main`. The workflow uses JDK 17, Gradle 8.13 and Android SDK 35; the build compiles the declared LiteRT-LM dependency and Room/KSP integration. A successful run publishes the debug APK as a workflow artifact. The gate passed on merged main in run 48513517294; every feature branch must pass its own current-head run before merge. CI does not replace Room migration or physical-device acceptance. See `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md` for the acceptance checklist and Vivo T3 5G test protocol.
+GitHub Actions now runs the real Gradle core test task and Android debug APK build for pull requests to `main` and pushes to `main`. The workflow uses JDK 21, the repository Gradle wrapper (8.14.3) and Android SDK 35, and runs Room migration tests on an emulator; the build compiles the declared LiteRT-LM dependency and Room/KSP integration. A successful run publishes the debug APK as a workflow artifact. The gate passed on merged main in run 48513517294; every feature branch must pass its own current-head run before merge. CI does not replace Room migration or physical-device acceptance. See `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md` for the acceptance checklist and Vivo T3 5G test protocol.
 
 ## Build status
 

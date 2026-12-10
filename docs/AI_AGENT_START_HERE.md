@@ -8,7 +8,11 @@ This file is the handoff contract for a coding assistant opening a fresh clone, 
 2. `README.md` — product purpose, current implementation and repository map.
 3. `docs/IMPLEMENTATION_PLAN.md` — milestone sequence, acceptance criteria and outstanding work.
 4. The latest dated entry in `docs/ENGINEERING_LOG.md` — what actually changed, what was verified and the next task.
-5. `docs/LOCAL_MODEL_RUNTIME.md` — model/runtime and conversation-context constraints when touching inference or voice.
+5. `docs/ARCHITECTURE.md` — target design of the complete assistant, with Built/Partial/Planned status.
+6. `docs/DECISIONS.md` — decided and pending owner decisions.
+7. `docs/LOCAL_MODEL_RUNTIME.md` — model/runtime and conversation-context constraints when touching inference or voice.
+8. `docs/MODEL_TRAINING.md` — how owner-trained models are built, formatted, evaluated and deployed.
+9. `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md` — CI gate, device test protocol and benchmark records.
 
 Do not use the chat transcript, a prior assistant's summary or an old task description as the project source of truth. This repository and the linked private Notion project page are the durable handoff.
 
@@ -35,7 +39,7 @@ git fetch --all --prune
 
 Then:
 
-1. Read the five repository documents listed above.
+1. Read the repository documents listed above.
 2. Inspect the actual source, tests and build files related to the next task. Search for existing implementations before creating new abstractions.
 3. Check the current branch and compare it with `origin/main`. Do not assume the checked-out branch is current or that a pull request has been merged.
 4. If GitHub integration or `gh` is available, inspect open JARVIS PRs and the latest CI run for the active branch. Use GitHub's connector or Git CLI/`gh` for GitHub operations. **Do not use TinyFish for routine repository, PR, CI or Notion work.**
@@ -63,41 +67,40 @@ If sources conflict:
 - The latest dated engineering-log entry explains the latest implementation state.
 - Never silently rewrite product scope to make a stale status look consistent.
 
-## Current project baseline — 2026-12-10
+## Current project baseline — 2026-12-10 (evening)
 
 This is a dated snapshot, not a substitute for checking live GitHub status:
 
-- Android-first, local-first personal AI operating system; Kotlin Android app and platform-independent Kotlin cognitive core.
-- The core task lifecycle, typed capability/action contracts, policy/approval boundary, durable execution journal, document ingestion/retrieval/evidence workflow, push-to-talk source path, LiteRT-LM local conversational adapter and bounded conversation context are present in source.
-- Conversation context compaction uses an injectable UTF-8-based estimate because the adapter does not yet expose a verified model tokenizer/context limit. Do not describe the estimate as exact.
-- PR #1 delivered the local conversational runtime/context-compaction implementation to `main`.
-- PR #3 adds hosted Android CI and a device acceptance protocol. It is intentionally separate from `main` until the owner merges it. Always inspect the live PR and latest run; CI has exposed actual Kotlin compiler issues that must be fixed rather than hidden by the local reflection harness.
-- Local Kotlin compilation and 85 core test methods in a reflection harness have passed historically. That is not a Gradle/JUnit result.
-- Android Gradle APK compilation, actual LiteRT-LM AAR integration, Room/KSP/schema/migration correctness, physical inference, voice runtime and Vivo T3 5G performance are not verified until fresh hosted/device evidence says otherwise.
-- No phone side-effecting capabilities are enabled for the conversational model. Model output is untrusted; deterministic policy, exact-action approval and independent postcondition verification remain mandatory.
+- Android-first, local-first personal AI; Kotlin Android app (`app/`) and platform-independent Kotlin cognitive core (`core/`).
+- Built in source: task lifecycle and orchestrator, typed capability/action contracts, policy/approval boundary, durable execution journal, central task entry for text and voice, document ingestion/FTS retrieval/evidence verification, push-to-talk on-device voice with offline TTS, LiteRT-LM local conversation with bounded context.
+- PRs #1–#5 are merged to `main`. Android CI on `main` passes: core JUnit tests, debug APK build and Room migration instrumentation tests on an emulator (JDK 21, Gradle wrapper 8.14.3).
+- First device install on the target phone (vivo V2334, MediaTek MT6886, Android 16): app launches; edge-to-edge layout fixed. Model load, inference, voice turns and performance are being measured — see the device record in `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md`; anything not recorded there is NOT VERIFIED.
+- No phone side-effecting capabilities are enabled for the model. Model output is untrusted; deterministic policy, exact-action approval and independent postcondition verification remain mandatory.
+- Pending owner decision D-004 (OTP access) blocks SMS/notification reading and OTP features.
 
 ## Build and verification environment
 
 Repository toolchain target:
 
-- JDK 17
-- Gradle 8.13
+- JDK 21 (decision D-001)
+- Gradle 8.14.3 through the committed wrapper (`./gradlew`)
 - Android SDK platform 35 and build-tools 35.0.0
 - Android Gradle Plugin 8.13.0
 - Kotlin 2.3.0
 - KSP 2.3.4
 - LiteRT-LM Android 0.18.0
 
-The repository currently has no committed Gradle wrapper. Until a wrapper is added, a local build requires Gradle 8.13 installed and on PATH. Do not silently substitute a different Gradle/Kotlin/AGP version.
+Always build with the committed Gradle wrapper. Do not silently substitute a different Gradle/Kotlin/AGP/JDK version; change versions only as a deliberate, recorded decision.
 
 Run:
 
 ```bash
-gradle --no-daemon :core:test
-gradle --no-daemon :app:assembleDebug
+./gradlew --no-daemon :core:test
+./gradlew --no-daemon :app:assembleDebug
+./gradlew --no-daemon :app:assembleDebugAndroidTest   # compiles Room migration tests
 ```
 
-The Android CI workflow runs these tasks. A passing core task does not prove Android compilation; a passing APK build does not prove physical-device inference or performance. Keep those verification levels separate.
+The Android CI workflow runs these tasks and executes the Room migration tests on an emulator. A passing core task does not prove Android compilation; a passing APK build does not prove physical-device inference or performance. Keep those verification levels separate.
 
 ## Product and security invariants
 

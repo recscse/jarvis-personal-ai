@@ -9,7 +9,10 @@ Before making changes, read:
 2. `README.md` — product and repository overview.
 3. `docs/IMPLEMENTATION_PLAN.md` — milestone plan and acceptance criteria.
 4. The latest dated entry in `docs/ENGINEERING_LOG.md` — actual progress, verification and next task.
-5. `docs/LOCAL_MODEL_RUNTIME.md` when touching model inference, conversation or voice.
+5. `docs/ARCHITECTURE.md` — target system design and Built/Partial/Planned status of every component.
+6. `docs/DECISIONS.md` — decided and **pending** owner decisions. Never implement anything that depends on a pending decision.
+7. `docs/LOCAL_MODEL_RUNTIME.md` when touching model inference, conversation or voice; `docs/MODEL_TRAINING.md` when touching model selection, tool schemas, evaluation or voice models.
+8. `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md` before claiming anything works on the phone.
 
 When the Notion connector is available, read the private JARVIS project page: https://app.notion.com/430f64d7cc6281aab534e226cae23687. Do not depend on chat history or ask the owner to repeat context. If Notion is unavailable, continue from the repository handoff.
 
@@ -44,6 +47,8 @@ Build JARVIS as a useful, reliable, local-first personal AI operating system. De
 - Never persist OTPs, credentials, tokens or secrets in memory, logs, analytics or training data.
 - Cloud use and external research must be explicit, optional and privacy-reviewed.
 - No license choice without maintainer confirmation.
+- Configuration over hardcoding: model, backend, sampling, persona, limits, retrieval sizes and tool availability are validated configuration with defaults, not inline constants. The tool list shown to a model is generated from capability manifests. No credentials, model URLs, device IDs or personal data in source.
+- Performance and diagnostic logs contain numbers and identifiers only, never prompts, responses, documents or personal content.
 
 ## Approval boundaries
 

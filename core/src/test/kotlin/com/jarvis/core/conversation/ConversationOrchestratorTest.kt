@@ -19,6 +19,14 @@ class ConversationOrchestratorTest {
     }
 
     @Test
+    fun `prompt without evidence tells the model not to mention documents`() {
+        val prompt = ConversationPromptBuilder().build("What does a CPU do?", emptyList())
+        assertTrue(prompt.contains("No document excerpts accompany this message"))
+        assertTrue(prompt.contains("do not mention documents unless the user asks about them"))
+        assertFalse(prompt.contains("[Source"))
+    }
+
+    @Test
     fun `prompt bounds number and size of passages`() {
         val evidence = (1..8).map { ConversationEvidence("doc-$it", "page $it", "x".repeat(1_500)) }
         val prompt = ConversationPromptBuilder(120).build("question", evidence)

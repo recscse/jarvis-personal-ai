@@ -11,25 +11,27 @@ Turn the previously unverified Android integration into a repeatable gate. This 
 Environment:
 
 - Ubuntu GitHub-hosted runner
-- JDK 17
-- Gradle 8.13
+- JDK 21
+- Gradle 8.14.3 via the repository wrapper
 - Android SDK platform 35 and build-tools 35.0.0
+- KVM-accelerated API 35 emulator for Room migration instrumentation tests
 
 Required commands:
 
 ```bash
-gradle --no-daemon :core:test
-gradle --no-daemon :app:assembleDebug
+./gradlew --no-daemon :core:test
+./gradlew --no-daemon :app:assembleDebug
+./gradlew --no-daemon :app:connectedDebugAndroidTest   # on the CI emulator
 ```
 
 The Android build compiles the real declared Android dependencies, including LiteRT-LM and Room/KSP. It is not a substitute for migration tests against an Android SQLite runtime or physical-device inference. CI uploads the debug APK after a successful build and preserves test/build reports for diagnosis.
 
 ## Acceptance criteria
 
-- [ ] `:core:test` passes under the repository's actual Gradle/JUnit configuration.
-- [ ] `:app:assembleDebug` passes with the declared LiteRT-LM AAR and Room/KSP processor; no API stubs are used.
-- [ ] Room schema output is generated and reviewed; migration tests cover every supported version transition.
-- [ ] Debug APK installs and launches on the Vivo T3 5G.
+- [x] `:core:test` passes under the repository's actual Gradle/JUnit configuration (local and CI, 2026-12-10).
+- [x] `:app:assembleDebug` passes with the declared LiteRT-LM AAR and Room/KSP processor; no API stubs are used.
+- [x] Room schema output is generated (schemas 2 and 3 committed); migration tests run on the CI emulator.
+- [x] Debug APK installs and launches on the target phone (2026-12-10).
 - [ ] SAF import works for TXT, Markdown and text-based PDF; URI permission survives app restart.
 - [ ] Local search, evidence inspection, text conversation, push-to-talk, streaming, cancellation, clear/reset and context compaction work on device.
 - [ ] A compatible user-selected `.litertlm` model initializes and generates a response without network access.
@@ -38,6 +40,29 @@ The Android build compiles the real declared Android dependencies, including Lit
 ## Device test record
 
 Record the handset's exact Android/Funtouch OS build, model file and SHA-256, runtime/library version, backend, test steps, raw measurements and observed failures. Do not infer GPU/NPU support from chipset specifications. Do not treat the 4,096-token heuristic as the model's actual context limit.
+
+## Benchmark protocol
+
+Run for every candidate model and backend. Never change more than one variable between runs.
+
+1. Install the current debug build: `./gradlew :app:installDebug` (or `adb install -r app/build/outputs/apk/debug/app-debug.apk`).
+2. Copy the model: `adb push <model>.litertlm /sdcard/Download/`; record its SHA-256.
+3. Charge above 50%, close other apps, let the phone cool to room temperature.
+4. Start log capture: `adb logcat -c && adb logcat -s JarvisPerf:I` (numbers only; no prompts or responses are logged).
+5. In JARVIS choose the model; record `event=model_load load_ms`.
+6. Ask the fixed prompt set (below) three times each; record `ttft_ms`, `total_ms`, `chars_per_s` from `event=generate` lines.
+7. Record peak memory: `adb shell dumpsys meminfo com.jarvis.app` (TOTAL PSS) during generation.
+8. Record battery drop and temperature over 10 minutes of repeated prompts (`adb shell dumpsys battery`).
+
+Fixed prompt set (no personal data): "Hello, who are you?"; "Explain in two sentences what a CPU does."; "Give me three tips to sleep better."; a question about an imported sample document; a Hindi prompt "मुझे आज के लिए तीन काम सुझाओ"; a Hinglish prompt "kal ke liye ek short plan banao".
+
+`chars_per_s` counts characters, not tokens; compare models with the same prompts only.
+
+## Device results
+
+| Date | Phone / OS | Model (SHA-256 prefix) | Backend | Load | TTFT (median) | Chars/s (median) | Peak PSS | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 2026-12-10 | vivo V2334 (MT6886) / Android 16 | Qwen3-0.6B (c5f39b41) | CPU | 2.3 s warm (first import 35–73 s incl. cache build and a duplicate-load bug, fixed) | 7.8 s | 18.2 with `/no_think`; 3.3 with thinking | ~1.8 GB during generation | Single prompt "Explain in two sentences what a CPU does." Thinking mode was 5.5× slower; `/no_think` now default. GPU not yet measured. Battery 100%, 29.6 °C. |
 
 ## Explicitly out of scope for this gate
 

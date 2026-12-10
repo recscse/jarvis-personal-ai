@@ -42,7 +42,7 @@ Official runtime guide: [LiteRT-LM for Android](https://developers.google.com/ed
 
 ## First-run procedure
 
-1. Build and install the debug APK using Gradle 8.13 and Android SDK platform 35.
+1. Build and install the debug APK with `./gradlew :app:installDebug` (JDK 21, Android SDK platform 35).
 2. Download a compatible `.litertlm` model from its official model card on a trusted workstation or device browser; review its license and model card.
 3. Copy the model to the phone or keep it in a provider visible to Android's system file picker.
 4. Open JARVIS, choose **Choose .litertlm model**, select the file and wait for initialization to finish.
@@ -58,3 +58,8 @@ Official runtime guide: [LiteRT-LM for Android](https://developers.google.com/ed
 - Model-generated text is not yet validated with the structured claim/evidence pipeline.
 - Hindi, English and Hinglish answer quality and speech recognition need a human-reviewed test set.
 - No action tools are registered. Phone automation remains out of scope until each capability has typed arguments, authorization, approval policy, durable execution journaling and independent verification.
+
+## Runtime settings and performance logging
+
+- All runtime settings (backend CPU/GPU, topK/topP/temperature, response character limit, persona/system instruction) are in `ModelRuntimeSettings` with validated defaults. Do not reintroduce inline values in `LiteRtLocalConversationRuntime`.
+- The runtime logs `JarvisPerf` lines: `event=model_load` (load_ms, model_bytes, backend) and `event=generate` (ttft_ms, total_ms, prompt_chars, response_chars, chars_per_s, cancelled). Numbers only; prompts and responses are never logged.
