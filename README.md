@@ -30,7 +30,7 @@ The cognitive core now includes a task orchestrator that resumes persisted lifec
 
 The execution pipeline refuses unregistered or stale capabilities, undeclared/missing arguments, expired or mismatched policy decisions, and unapproved external/high-impact actions. It persists the RUNNING state before dispatch and requires verification before a step becomes VERIFIED. Interrupted RUNNING or OUTCOME_UNKNOWN steps are routed to an explicit reconciliation interface rather than blindly replayed.
 
-The core test source set includes lifecycle, authorization, ingestion, retrieval, evidence and conversation-orchestration tests. All 85 core test methods pass in a local reflection harness using Kotlin test assertions (not Gradle/JUnit); the pure Kotlin production core compiles with the available `kotlinc`. Four additional conversation smoke checks pass in a standalone harness. The Android/Room Gradle build, LiteRT-LM dependency/API compilation, Room KSP generation, voice recognizer/TTS runtime and Vivo T3 5G inference/UI integration remain unverified because this environment has no Gradle executable, Android SDK or connected device.
+The core test source set covers lifecycle, authorization, ingestion, retrieval, evidence, conversation orchestration and central task entry. The merged main commit passed the hosted Gradle/JUnit `:core:test` task and Android `:app:assembleDebug` build in CI run 48513517294. PR #4 adds the central task-entry integration and its tests; its own CI must pass before those changes are considered verified. Room migration execution, LiteRT-LM inference on-device, recognizer/TTS runtime and Vivo T3 5G UI/performance remain unverified until device/integration tests are completed.
 
 ## Central task entry — active feature branch
 
@@ -40,7 +40,7 @@ The step's postcondition verifies that a non-empty response was generated and du
 
 ## Automated Android build gate
 
-GitHub Actions now runs the real Gradle core test task and Android debug APK build for pull requests to `main` and pushes to `main`. The workflow uses JDK 17, Gradle 8.13 and Android SDK 35; the build compiles the declared LiteRT-LM dependency and Room/KSP integration. A successful run publishes the debug APK as a workflow artifact. This CI gate has been added to the repository; its first run must pass before the Android build can be called verified. See `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md` for the acceptance checklist and Vivo T3 5G test protocol.
+GitHub Actions now runs the real Gradle core test task and Android debug APK build for pull requests to `main` and pushes to `main`. The workflow uses JDK 17, Gradle 8.13 and Android SDK 35; the build compiles the declared LiteRT-LM dependency and Room/KSP integration. A successful run publishes the debug APK as a workflow artifact. The gate passed on merged main in run 48513517294; every feature branch must pass its own current-head run before merge. CI does not replace Room migration or physical-device acceptance. See `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md` for the acceptance checklist and Vivo T3 5G test protocol.
 
 ## Build status
 
