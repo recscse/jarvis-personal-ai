@@ -1,0 +1,10 @@
+---
+description: JARVIS project-wide engineering and session handoff rules
+alwaysApply: true
+---
+
+Read `AGENTS.md` and `docs/AI_AGENT_START_HERE.md` before any project work. Then inspect `README.md`, `docs/IMPLEMENTATION_PLAN.md`, and the latest dated section of `docs/ENGINEERING_LOG.md`.
+
+Do not rely on chat history. Check Git status, branch, current PR and CI state. Read the private Notion JARVIS project page when its connector is available. Continue from the highest-priority unblocked task without asking the owner to restate context.
+
+Use GitHub/Notion integrations or Git CLI/`gh`; do not use TinyFish for routine repo, PR, CI or Notion operations. Keep changes on a focused branch. Do not merge, publish or deploy without explicit authorization. Preserve the project's Android-first/local-first, privacy, authorization and independent-verification invariants.
