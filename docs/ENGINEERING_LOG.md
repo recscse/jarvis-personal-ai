@@ -359,3 +359,9 @@ Reconcile the stale priority order with the approved JARVIS architecture and con
 - Corrected the final-verification wording to use the expected lower-case phrase and removed unnecessary non-null assertions in the executor result construction.
 - Added a UI-level `taskEntryBusy` guard so the next turn cannot start in the short interval after model generation finishes but before the task journal and final postcondition verification complete.
 - Run [48517259332](https://github.com/recscse/jarvis-personal-ai/actions/runs/48517259332) was triggered for the UI lock correction. A further run is required for the final assertion-wording correction; do not treat the earlier failing run as current validation.
+
+
+### Recovery and status documentation follow-up
+
+- Hardened the response-generation reconciler: interrupted RUNNING and SUCCEEDED_UNVERIFIED steps are now durably moved to OUTCOME_UNKNOWN before the task is blocked. No interrupted attempt is automatically replayed.
+- Updated README verification statements to distinguish the passing merged-main CI run from the still-pending PR #4 feature-branch CI and physical-device validation.
