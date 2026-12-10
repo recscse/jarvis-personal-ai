@@ -47,6 +47,8 @@ import com.jarvis.core.model.DeterministicExtractiveModelGateway
 import com.jarvis.core.conversation.ConversationEvidence
 import com.jarvis.core.conversation.ConversationEvidenceRetriever
 import com.jarvis.core.conversation.ConversationOrchestrator
+import com.jarvis.core.orchestration.CentralTaskEntry
+import com.jarvis.core.orchestration.CentralTaskEntryResult
 import com.jarvis.core.conversation.toConversationEvidence
 
 private data class ChatEntry(val role: String, val text: String)
@@ -57,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var evidenceLookup: PassageEvidenceLookupService
     private lateinit var answerGeneration: AnswerGenerationService
     private lateinit var conversationOrchestrator: ConversationOrchestrator
+    private lateinit var centralTaskEntry: CentralTaskEntry
     private lateinit var modelFileStore: LocalModelFileStore
     private var localModelRuntime: LiteRtLocalConversationRuntime? = null
     private var evidenceReview by mutableStateOf<AnswerGenerationResult?>(null)
@@ -181,6 +184,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         )
+        val taskDao = database.jarvisDao()
+        centralTaskEntry = CentralTaskEntry(
+            repository = com.jarvis.app.data.RoomTaskRepository(taskDao),
+            journal = com.jarvis.app.data.RoomExecutionJournal(taskDao),
+            conversation = conversationOrchestrator
+        )
         modelFileStore.savedModel()?.let { savedModel ->
             modelFileName = modelFileStore.savedModelDisplayName() ?: savedModel.name
             modelStatus = "Loading previously selected local model…"
@@ -237,15 +246,30 @@ class MainActivity : ComponentActivity() {
         }
         speakWhenComplete = speakReply
         modelBusy = true
+        modelStatus = "JARVIS is recording this turn and preparing its response…"
         chatSources = emptyList()
         chatTranscript = chatTranscript + listOf(ChatEntry("You", question), ChatEntry("JARVIS", ""))
         lifecycleScope.launch {
             try {
-                val result = conversationOrchestrator.respond(question) { partial ->
+                when (val result = centralTaskEntry.submit(question) { partial ->
                     runOnUiThread { updateAssistantMessage(partial) }
+                }) {
+                    is CentralTaskEntryResult.Completed -> {
+                        chatSources = result.evidence
+                        updateAssistantMessage(result.answer)
+                        modelStatus = "Task ${result.taskId.value} completed; response generation verified."
+                    }
+                    is CentralTaskEntryResult.NotCompleted -> {
+                        val messageText = result.message.ifBlank { "JARVIS could not complete this turn." }
+                        updateAssistantMessage(messageText)
+                        modelStatus = "Task ${result.taskId.value}: $messageText"
+                        modelBusy = false
+                        speakWhenComplete = false
+                        if (speakReply && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            voiceController?.speak(messageText)
+                        }
+                    }
                 }
-                chatSources = result.evidence
-                updateAssistantMessage(result.answer)
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
