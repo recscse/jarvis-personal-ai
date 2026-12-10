@@ -365,3 +365,13 @@ Reconcile the stale priority order with the approved JARVIS architecture and con
 
 - Hardened the response-generation reconciler: interrupted RUNNING and SUCCEEDED_UNVERIFIED steps are now durably moved to OUTCOME_UNKNOWN before the task is blocked. No interrupted attempt is automatically replayed.
 - Updated README verification statements to distinguish the passing merged-main CI run from the still-pending PR #4 feature-branch CI and physical-device validation.
+
+
+### PR #4 hosted verification — passed
+
+- Verified current implementation commit `0698786766e3f8d3bea5ea45b5344126c0b8031b` with Android CI run [48517613908](https://github.com/recscse/jarvis-personal-ai/actions/runs/48517613908).
+- `:core:test`: **87 tests, 0 failures**.
+- `:app:assembleDebug`: passed, including Android/Kotlin, LiteRT-LM and Room/KSP compilation.
+- Debug APK artifact `jarvis-debug-apk` uploaded (artifact ID `16391291671`); test/build report artifact `android-build-reports` uploaded (artifact ID `16390441807`).
+- This is hosted build/test evidence for the feature branch, not Vivo T3 5G runtime evidence. Room migration execution, actual local model inference, microphone/ASR/TTS behaviour, interruption on device and task records in the installed app remain unverified.
+- PR #4 remains open for owner review; no merge was performed.
