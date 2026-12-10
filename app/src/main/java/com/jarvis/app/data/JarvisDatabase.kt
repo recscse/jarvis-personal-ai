@@ -235,8 +235,8 @@ abstract class JarvisDao {
     entities = [TaskEntity::class, PlanEntity::class, PlanStepEntity::class,
         PlanStepDependencyEntity::class, PlanStopConditionEntity::class,
         TaskEventEntity::class, StepEventEntity::class, ActionExecutionEntity::class,
-        DocumentSourceEntity::class, DocumentPassageEntity::class],
-    version = 2,
+        DocumentSourceEntity::class, DocumentPassageEntity::class, DocumentPassageFtsEntity::class],
+    version = 3,
     exportSchema = true
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -254,6 +254,19 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS document_passages_fts " +
+                        "USING fts4(passageId, text, notindexed=passageId, tokenize=unicode61)"
+                )
+                database.execSQL(
+                    "INSERT INTO document_passages_fts(passageId, text) " +
+                        "SELECT passageId, text FROM document_passages"
+                )
+            }
+        }
+
         @Volatile private var instance: JarvisDatabase? = null
 
         fun getInstance(context: Context): JarvisDatabase = instance ?: synchronized(this) {
@@ -261,7 +274,7 @@ abstract class JarvisDatabase : RoomDatabase() {
                 context.applicationContext,
                 JarvisDatabase::class.java,
                 "jarvis-local.db"
-            ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+            ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
         }
     }
 }

@@ -1,6 +1,9 @@
 package com.jarvis.app
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -12,9 +15,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -26,11 +33,53 @@ import com.jarvis.app.data.PdfDocumentExtractor
 import com.jarvis.app.data.JarvisDatabase
 import com.jarvis.app.data.RoomDocumentRepository
 import com.jarvis.app.data.SelectedDocument
+import com.jarvis.app.model.LiteRtLocalConversationRuntime
+import com.jarvis.app.model.LocalModelFileStore
+import com.jarvis.app.voice.OnDeviceVoiceController
+import com.jarvis.core.voice.VoiceSearchResponseFormatter
+import com.jarvis.core.documents.PassageSearchResult
+import com.jarvis.core.documents.PassageSearchService
+import com.jarvis.core.documents.PassageEvidenceLookupService
+import com.jarvis.core.documents.VerifiedPassageEvidence
+import com.jarvis.core.model.AnswerGenerationResult
+import com.jarvis.core.model.AnswerGenerationService
+import com.jarvis.core.model.DeterministicExtractiveModelGateway
+import com.jarvis.core.conversation.ConversationEvidence
+import com.jarvis.core.conversation.ConversationEvidenceRetriever
+import com.jarvis.core.conversation.ConversationOrchestrator
+import com.jarvis.core.conversation.toConversationEvidence
+
+private data class ChatEntry(val role: String, val text: String)
 
 class MainActivity : ComponentActivity() {
     private lateinit var documentImport: DocumentImportUseCase
+    private lateinit var passageSearch: PassageSearchService
+    private lateinit var evidenceLookup: PassageEvidenceLookupService
+    private lateinit var answerGeneration: AnswerGenerationService
+    private lateinit var conversationOrchestrator: ConversationOrchestrator
+    private lateinit var modelFileStore: LocalModelFileStore
+    private var localModelRuntime: LiteRtLocalConversationRuntime? = null
+    private var evidenceReview by mutableStateOf<AnswerGenerationResult?>(null)
+    private var reviewMessage by mutableStateOf("Evidence review uses exact stored excerpts and deterministic checks; it is separate from conversational model output.")
+    private var inspectedEvidence by mutableStateOf<VerifiedPassageEvidence?>(null)
+    private var evidenceMessage by mutableStateOf("Select a result to inspect its stored source evidence")
+    private var searchQuery by mutableStateOf("")
+    private var searchResult by mutableStateOf<PassageSearchResult?>(null)
+    private var searchMessage by mutableStateOf("Search your imported documents")
     private var selectedDocument by mutableStateOf<SelectedDocument?>(null)
     private var selectionMessage by mutableStateOf("No document selected")
+    private var voiceStatus by mutableStateOf("Voice is on-device only. The device language is used for recognition.")
+    private var voiceListening by mutableStateOf(false)
+    private var voiceSpeaking by mutableStateOf(false)
+    private var voiceController: OnDeviceVoiceController? = null
+    private val voiceResponseFormatter = VoiceSearchResponseFormatter()
+    private var modelFileName by mutableStateOf("No local model selected")
+    private var modelStatus by mutableStateOf("Choose a .litertlm model file to enable local conversation.")
+    private var modelReady by mutableStateOf(false)
+    private var modelBusy by mutableStateOf(false)
+    private var chatTranscript by mutableStateOf(emptyList<ChatEntry>())
+    private var chatSources by mutableStateOf(emptyList<ConversationEvidence>())
+    private var speakWhenComplete = false
 
     private val documentPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) {
@@ -61,22 +110,225 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val modelPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) {
+            modelStatus = "Model selection cancelled."
+            return@registerForActivityResult
+        }
+        modelStatus = "Importing the selected model into private app storage…"
+        lifecycleScope.launch {
+            try {
+                val model = withContext(Dispatchers.IO) { modelFileStore.importModel(uri) }
+                modelFileName = modelFileStore.savedModelDisplayName() ?: model.name
+                modelStatus = "Model imported. Loading on-device runtime…"
+                localModelRuntime?.load(model.absolutePath)
+            } catch (error: Exception) {
+                modelReady = false
+                modelStatus = error.message ?: "Could not import the selected model."
+            }
+        }
+    }
+
+    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoiceListening()
+        else voiceStatus = "Microphone permission was denied. Voice search is unavailable until permission is granted."
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val database = JarvisDatabase.getInstance(this)
+        val documentRepository = RoomDocumentRepository(database.documentDao())
+        passageSearch = PassageSearchService(documentRepository)
+        evidenceLookup = PassageEvidenceLookupService(documentRepository)
+        answerGeneration = AnswerGenerationService(
+            evidenceLookup = evidenceLookup,
+            modelGateway = DeterministicExtractiveModelGateway()
+        )
+        modelFileStore = LocalModelFileStore(applicationContext)
+        localModelRuntime = LiteRtLocalConversationRuntime(
+            context = applicationContext,
+            onStatus = { status, ready, busy ->
+                runOnUiThread {
+                    modelStatus = status
+                    modelReady = ready
+                    modelBusy = busy
+                }
+            },
+            onComplete = { answer ->
+                runOnUiThread {
+                    updateAssistantMessage(answer)
+                    if (speakWhenComplete && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        voiceController?.speak(answer)
+                    }
+                    speakWhenComplete = false
+                }
+            },
+            onError = { message ->
+                runOnUiThread {
+                    modelStatus = message
+                    modelBusy = false
+                    speakWhenComplete = false
+                }
+            }
+        )
+        conversationOrchestrator = ConversationOrchestrator(
+            model = localModelRuntime!!,
+            evidenceRetriever = ConversationEvidenceRetriever { query ->
+                withContext(Dispatchers.IO) {
+                    val retrieved = passageSearch.search(query, limit = 4)
+                    val integrityChecked = evidenceLookup.lookup(retrieved.passages.map { it.passageId })
+                    integrityChecked.verified.map { it.toConversationEvidence() }
+                }
+            }
+        )
+        modelFileStore.savedModel()?.let { savedModel ->
+            modelFileName = modelFileStore.savedModelDisplayName() ?: savedModel.name
+            modelStatus = "Loading previously selected local model…"
+            localModelRuntime?.load(savedModel.absolutePath)
+        }
         documentImport = DocumentImportUseCase(
             contentResolver = contentResolver,
-            documentRepository = RoomDocumentRepository(database.documentDao()),
+            documentRepository = documentRepository,
             pdfExtractor = PdfDocumentExtractor(applicationContext)
         )
+        voiceController = OnDeviceVoiceController(
+            context = applicationContext,
+            onStatus = { status ->
+                runOnUiThread {
+                    voiceStatus = status
+                    voiceListening = status.startsWith("Listening") || status.startsWith("Processing speech")
+                    voiceSpeaking = status == "Speaking…"
+                }
+            },
+            onTranscript = { transcript ->
+                searchQuery = transcript
+                voiceListening = false
+                voiceStatus = "Heard: $transcript"
+                askJarvis(transcript, speakReply = true)
+            },
+            onError = { message ->
+                voiceListening = false
+                voiceSpeaking = false
+                voiceStatus = message
+            }
+        )
         setContent { JarvisHome() }
+    }
+
+    private fun startVoiceListening() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        voiceController?.startListening()
+    }
+
+    private fun askJarvis(message: String, speakReply: Boolean = false) {
+        val question = message.trim()
+        if (question.isBlank()) return
+        if (!modelReady) {
+            modelStatus = "Load a local .litertlm model before starting a conversation."
+            if (speakReply) voiceController?.speak(modelStatus)
+            return
+        }
+        if (modelBusy) {
+            modelStatus = "JARVIS is still generating the previous response."
+            return
+        }
+        speakWhenComplete = speakReply
+        modelBusy = true
+        chatSources = emptyList()
+        chatTranscript = chatTranscript + listOf(ChatEntry("You", question), ChatEntry("JARVIS", ""))
+        lifecycleScope.launch {
+            try {
+                val result = conversationOrchestrator.respond(question) { partial ->
+                    runOnUiThread { updateAssistantMessage(partial) }
+                }
+                chatSources = result.evidence
+                updateAssistantMessage(result.answer)
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val messageText = error.message ?: "The local model could not answer this message."
+                updateAssistantMessage(messageText)
+                modelStatus = messageText
+                modelBusy = false
+                speakWhenComplete = false
+            }
+        }
+    }
+
+    private fun updateAssistantMessage(text: String) {
+        val current = chatTranscript.toMutableList()
+        val lastAssistant = current.indexOfLast { it.role == "JARVIS" }
+        if (lastAssistant >= 0) current[lastAssistant] = current[lastAssistant].copy(text = text)
+        else current.add(ChatEntry("JARVIS", text))
+        chatTranscript = current
+    }
+
+    private fun clearConversation() {
+        lifecycleScope.launch {
+            try {
+                conversationOrchestrator.resetConversation()
+                chatTranscript = emptyList()
+                chatSources = emptyList()
+                modelStatus = "New conversation started. The model remains loaded."
+            } catch (error: Exception) {
+                modelStatus = error.message ?: "Could not reset the conversation."
+            }
+        }
+    }
+
+    private fun searchDocuments(query: String, speakResult: Boolean) {
+        lifecycleScope.launch {
+            searchMessage = "Searching local index…"
+            searchResult = null
+            evidenceReview = null
+            try {
+                val result = withContext(Dispatchers.IO) { passageSearch.search(query) }
+                searchResult = result
+                evidenceReview = null
+                reviewMessage = "Evidence review uses exact stored excerpts and deterministic checks; it is separate from conversational model output."
+                searchMessage = if (result.passages.isEmpty()) {
+                    "No matching passages found in imported documents."
+                } else {
+                    "Found ${result.passages.size} relevant passages."
+                }
+                if (speakResult && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    voiceController?.speak(voiceResponseFormatter.format(result))
+                }
+            } catch (error: Exception) {
+                searchResult = null
+                searchMessage = error.message ?: "Local search failed"
+                if (speakResult && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    voiceController?.speak("The local document search failed. ${searchMessage}")
+                }
+            }
+        }
+    }
+
+    override fun onStop() {
+        voiceController?.cancelListening()
+        voiceController?.stopSpeaking()
+        localModelRuntime?.cancelCurrentGeneration()
+        voiceListening = false
+        voiceSpeaking = false
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        voiceController?.shutdown()
+        voiceController = null
+        localModelRuntime?.shutdown()
+        localModelRuntime = null
+        super.onDestroy()
     }
 
     @Composable
     private fun JarvisHome() {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(24.dp),
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text("JARVIS", style = MaterialTheme.typography.headlineLarge)
@@ -93,7 +345,175 @@ class MainActivity : ComponentActivity() {
                     Text("Type: ${document.mediaType.name} · Size: ${document.byteSize} bytes")
                     Text("SHA-256: ${document.contentSha256}", style = MaterialTheme.typography.bodySmall)
                 }
-                Text("Question answering will be enabled after local retrieval and evidence-backed answer generation are complete.")
+                Text("Local conversation model", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = { modelPicker.launch(arrayOf("*/*")) }, enabled = !modelBusy) {
+                    Text("Choose .litertlm model")
+                }
+                Text(modelFileName, style = MaterialTheme.typography.bodySmall)
+                Text("JARVIS runs the selected .litertlm model locally. Model weights are not bundled or downloaded. Start with a small quantized model and benchmark it on this phone.", style = MaterialTheme.typography.bodySmall)
+                Text(modelStatus, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Ask JARVIS or search local documents") },
+                    singleLine = false
+                )
+                Button(
+                    onClick = { askJarvis(searchQuery) },
+                    enabled = searchQuery.isNotBlank() && modelReady && !modelBusy
+                ) { Text(if (modelBusy) "Thinking…" else "Ask JARVIS") }
+                Button(onClick = { searchDocuments(searchQuery, speakResult = false) }, enabled = searchQuery.isNotBlank()) {
+                    Text("Search documents only")
+                }
+                Button(
+                    onClick = {
+                        if (voiceListening) voiceController?.stopListening() else startVoiceListening()
+                    },
+                    enabled = modelReady && !modelBusy
+                ) {
+                    Text(if (voiceListening) "Stop listening" else "Ask JARVIS by voice")
+                }
+                if (voiceSpeaking) {
+                    Button(onClick = { voiceController?.stopSpeaking(); voiceSpeaking = false; voiceStatus = "Speech stopped." }) {
+                        Text("Stop speaking")
+                    }
+                }
+                Text(voiceStatus, style = MaterialTheme.typography.bodySmall)
+                Text("Voice and text use the same local conversation model. Relevant passages are retrieved only from documents you imported. Model output cannot execute phone actions.", style = MaterialTheme.typography.bodySmall)
+                if (chatTranscript.isNotEmpty()) {
+                    Text("Conversation", style = MaterialTheme.typography.titleMedium)
+                    chatTranscript.takeLast(12).forEach { entry ->
+                        Text("${entry.role}: ${entry.text}", style = MaterialTheme.typography.bodyMedium)
+                        if (entry.role == "JARVIS" && entry.text.isNotBlank()) {
+                            Text("Local model output · not independently fact-verified", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    if (chatSources.isNotEmpty()) {
+                        Text("Local document context", style = MaterialTheme.typography.titleSmall)
+                        chatSources.forEach { source ->
+                            Text("${source.sourceName} · ${source.location}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Button(onClick = { clearConversation() }, enabled = !modelBusy) {
+                        Text("Clear conversation")
+                    }
+                }
+                Text(searchMessage)
+                searchResult?.let { retrieved ->
+                    Button(onClick = {
+                        lifecycleScope.launch {
+                            evidenceReview = null
+                            reviewMessage = "Verifying retrieved passages and checking for conflicting evidence…"
+                            try {
+                                val ids = retrieved.passages.map { it.passageId }.take(8)
+                                val result = withContext(Dispatchers.IO) {
+                                    answerGeneration.answer(searchQuery, ids, maxClaims = ids.size.coerceAtLeast(1))
+                                }
+                                evidenceReview = result
+                                reviewMessage = when (result.status) {
+                                    com.jarvis.core.model.AnswerGenerationStatus.EVIDENCE_VERIFICATION_VALIDATED ->
+                                        "All displayed excerpts passed the current deterministic evidence checks. This is not semantic truth verification."
+                                    com.jarvis.core.model.AnswerGenerationStatus.EVIDENCE_VERIFICATION_REJECTED ->
+                                        "Evidence review found contradictions or uncertainty. Do not treat these excerpts as a settled answer."
+                                    else -> "Evidence review could not validate the excerpts: ${result.rejectionReason ?: result.status.name}"
+                                }
+                            } catch (error: Exception) {
+                                evidenceReview = null
+                                reviewMessage = error.message ?: "Evidence review failed"
+                            }
+                        }
+                    }, enabled = retrieved.passages.isNotEmpty()) {
+                        Text("Review retrieved evidence")
+                    }
+                }
+                Text(reviewMessage, style = MaterialTheme.typography.bodySmall)
+                evidenceReview?.let { review ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Extractive evidence review", style = MaterialTheme.typography.titleMedium)
+                        Text("These are exact stored passages, not an AI-generated answer.")
+                        Text("Pipeline status: ${review.status}", style = MaterialTheme.typography.labelMedium)
+                        review.claims.forEachIndexed { index, claim ->
+                            val assessment = review.claimEvidenceReport?.assessments?.getOrNull(index)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Evidence excerpt ${index + 1}", style = MaterialTheme.typography.titleSmall)
+                                Text(claim.text)
+                                Text("Verdict: ${assessment?.verdict?.name ?: "NOT ASSESSED"}", style = MaterialTheme.typography.labelMedium)
+                                claim.evidenceIds.forEach { evidenceId ->
+                                    val reference = review.evidence[evidenceId]
+                                    val source = searchResult?.passages?.firstOrNull { it.passageId == evidenceId.value }
+                                    if (reference != null) {
+                                        val location = source?.let {
+                                            when {
+                                                it.locator.pageNumber != null -> "Page ${it.locator.pageNumber}"
+                                                it.locator.headingPath.isNotEmpty() -> it.locator.headingPath.joinToString(" › ")
+                                                else -> "Passage ${it.ordinal + 1}"
+                                            }
+                                        } ?: reference.locator
+                                        Text("Source: ${source?.sourceDisplayName ?: reference.sourceId.value} · $location", style = MaterialTheme.typography.bodySmall)
+                                        Text("Evidence ID: ${evidenceId.value}", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                assessment?.reasons?.forEach { reason ->
+                                    Text(reason, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        review.rejectionReason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+                searchResult?.passages?.forEach { passage ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(passage.sourceDisplayName, style = MaterialTheme.typography.titleSmall)
+                        val location = when {
+                            passage.locator.pageNumber != null -> "Page ${passage.locator.pageNumber}"
+                            passage.locator.headingPath.isNotEmpty() -> passage.locator.headingPath.joinToString(" › ")
+                            else -> "Passage ${passage.ordinal + 1}"
+                        }
+                        Text(location, style = MaterialTheme.typography.labelSmall)
+                        Text(passage.text, style = MaterialTheme.typography.bodyMedium)
+                        Text("Matched: ${passage.matchedTerms.joinToString()}", style = MaterialTheme.typography.labelSmall)
+                        Button(onClick = {
+                            lifecycleScope.launch {
+                                evidenceMessage = "Verifying stored passage evidence…"
+                                inspectedEvidence = null
+                                try {
+                                    val result = withContext(Dispatchers.IO) {
+                                        evidenceLookup.lookup(listOf(passage.passageId))
+                                    }
+                                    inspectedEvidence = result.verified.singleOrNull()
+                                    evidenceMessage = when {
+                                        inspectedEvidence != null -> "Passage integrity verified against its stored SHA-256."
+                                        result.missingIds.isNotEmpty() -> "The indexed passage no longer exists."
+                                        else -> "Stored passage integrity check failed."
+                                    }
+                                } catch (error: Exception) {
+                                    evidenceMessage = error.message ?: "Could not inspect source evidence"
+                                }
+                            }
+                        }) {
+                            Text("Inspect source")
+                        }
+                    }
+                }
+                Text(evidenceMessage)
+                inspectedEvidence?.let { evidence ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Verified passage evidence", style = MaterialTheme.typography.titleMedium)
+                        Text("${evidence.sourceDisplayName} · ${evidence.sourceMediaType}")
+                        val sourceLocation = when {
+                            evidence.locator.pageNumber != null -> "Page ${evidence.locator.pageNumber}"
+                            evidence.locator.headingPath.isNotEmpty() -> evidence.locator.headingPath.joinToString(" › ")
+                            else -> "Passage ${evidence.ordinal + 1}"
+                        }
+                        Text(sourceLocation, style = MaterialTheme.typography.labelSmall)
+                        Text(evidence.text)
+                        Text("Evidence ID: ${evidence.evidenceId}", style = MaterialTheme.typography.labelSmall)
+                        Text("Passage SHA-256: ${evidence.passageTextSha256}", style = MaterialTheme.typography.labelSmall)
+                        Text("Source file SHA-256: ${evidence.sourceContentSha256}", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Text("Search and evidence lookup run on-device. Passage text is checked against its stored SHA-256. The source-file hash is the fingerprint recorded at import; original file bytes are not retained for re-hashing.")
             }
         }
     }

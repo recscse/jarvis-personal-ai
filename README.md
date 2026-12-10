@@ -2,7 +2,7 @@
 
 JARVIS is an open-source, local-first personal AI operating system. The initial target is Android, with a platform-independent cognitive core and permissioned device capabilities.
 
-> **Project status:** cognitive orchestration and local document-ingestion foundations are implemented. The Android app now uses the Storage Access Framework to accept an explicitly selected file. PDF, TXT and Markdown text is extracted, deterministically chunked and stored locally in Room. PDF extraction preserves one-based page provenance; scanned/image-only PDFs are detected as having no selectable text and OCR remains disabled. Retrieval, evidence-backed answers and optional online research remain the next milestones. OCR for scanned PDFs, voice, autonomous phone control, laptop agents and cloud orchestration remain deferred.
+> **Project status:** the Android-first cognitive core, selected-document ingestion, local FTS retrieval, passage integrity checks and deterministic evidence review are implemented in source. The app now has an explicit on-device push-to-talk path and a LiteRT-LM conversational runtime: the user imports a local `.litertlm` model, then text and voice share one multi-turn conversation coordinator. Each turn retrieves up to four relevant passages from user-imported documents and verifies their stored passage hashes before adding them as bounded, untrusted context. A configurable estimated context budget compacts long conversations by replaying the newest complete turns after a model reset; replayed history is explicitly untrusted and fresh document evidence is retrieved for every turn. Inference uses the LiteRT-LM CPU backend as a conservative baseline; GPU selection and Vivo T3 5G performance benchmarking remain pending. No model weights, paid API or cloud inference endpoint are bundled. The app's Android Gradle/Room build and physical-device inference are not yet verified in this environment. The existing extractive evidence-review panel remains separate from generated conversation and does not independently verify every model-generated sentence. Autonomous phone actions, background wake word, laptop agents and cloud orchestration remain deferred.
 
 ## Principles
 
@@ -17,7 +17,7 @@ JARVIS is an open-source, local-first personal AI operating system. The initial 
 ## Repository layout
 
 - `app/` — Android application shell and platform adapters.
-- `core/` — platform-independent domain contracts, task orchestrator, action execution pipeline, document extraction/chunking/ingestion, state machine, plan validation and repository ports.
+- `core/` — platform-independent domain contracts, task orchestrator, action execution pipeline, document extraction/chunking/ingestion, FTS retrieval, evidence lookup, provider-independent model gateway and answer and lexical-support validation, state machine, plan validation and repository ports.
 - `app/.../data/` — Room entities, DAO, database migrations, task/plan repository, execution journal, SAF reader and document import use case.
 - `docs/` — architecture and implementation notes.
 
@@ -27,11 +27,11 @@ The cognitive core now includes a task orchestrator that resumes persisted lifec
 
 The execution pipeline refuses unregistered or stale capabilities, undeclared/missing arguments, expired or mismatched policy decisions, and unapproved external/high-impact actions. It persists the RUNNING state before dispatch and requires verification before a step becomes VERIFIED. Interrupted RUNNING or OUTCOME_UNKNOWN steps are routed to an explicit reconciliation interface rather than blindly replayed.
 
-Thirty-four core test methods cover lifecycle transitions, plan graph validation, action authorization, execution journaling, task orchestration, approval pause/resume, process-death recovery, false-success prevention, document chunking, UTF-8 text/Markdown extraction, source provenance and idempotent ingestion. All 34 methods were compiled and executed with a local Kotlin test harness; this is not a Gradle/JUnit test run. The pure Kotlin production core compiles with `kotlinc`. Room persistence and the Android document data layer pass Kotlin syntax/type checks against local API stubs, but this does not validate real Android APIs, Room annotation processing or generated code. The Android/Room Gradle build remains unverified because Gradle and the Android SDK are unavailable in the current environment.
+The core test source set includes lifecycle, authorization, ingestion, retrieval, evidence and conversation-orchestration tests. All 85 core test methods pass in a local reflection harness using Kotlin test assertions (not Gradle/JUnit); the pure Kotlin production core compiles with the available `kotlinc`. Four additional conversation smoke checks pass in a standalone harness. The Android/Room Gradle build, LiteRT-LM dependency/API compilation, Room KSP generation, voice recognizer/TTS runtime and Vivo T3 5G inference/UI integration remain unverified because this environment has no Gradle executable, Android SDK or connected device.
 
 ## Build status
 
-This initial scaffold intentionally avoids selecting a production model or online research vendor. Android SDK/Gradle build verification must be run in an Android development environment with the required SDK installed. See `docs/IMPLEMENTATION_PLAN.md`.
+The app uses the provider-independent model boundary with LiteRT-LM as its first local Android runtime. Model weights are user-selected and stored in app-private storage; no automatic download or cloud provider is configured. Android SDK/Gradle build verification must be run in an Android development environment with the required SDK installed. See `docs/LOCAL_MODEL_RUNTIME.md` and `docs/IMPLEMENTATION_PLAN.md`.
 
 ## First milestone
 
@@ -39,11 +39,25 @@ This initial scaffold intentionally avoids selecting a production model or onlin
 2. Android Storage Access Framework integration for user-selected documents (implemented for single-file selection with persisted read permission and a 25 MiB import limit).
 3. TXT/Markdown extraction, source-preserving passage chunking and transactional Room persistence (implemented).
 4. PDF text extraction with page-level provenance (implemented with PDFBox-Android; scanned-PDF OCR remains deferred).
-5. Local full-text retrieval and evidence lookup.
-6. Structured model gateway with evidence IDs.
-7. Citation verification and answer presentation.
+5. Local full-text retrieval, ranked source-located passages and integrity-checked evidence lookup (implemented with SQLite FTS4 and a local search/inspection UI).
+6. Provider-independent model gateway, deterministic extractive test adapter and structured answer claims with evidence IDs (implemented).
+7. Structural citation checks, per-passage lexical support, four-way deterministic evidence verdicts and a 31-case English/Hindi/Hinglish challenge corpus are implemented. A pluggable semantic-judge contract is available, but no model is configured; the challenge corpus is not human-reviewed or held-out. Android exposes an explicitly labelled extractive evidence review, not a generated answer. Real model benchmarking and production semantic evaluation remain.
 8. Optional research adapter, enabled explicitly by the user.
 
 ## License
 
 License selection is intentionally pending maintainer confirmation.
+
+
+## Voice milestone 1 — on-device push-to-talk
+
+The Android app now includes an explicit microphone action, runtime microphone permission, Android on-device speech recognition (Android 12+ with an installed on-device recognizer), and local document retrieval from the recognized query. It reads the strongest retrieved source excerpt and its document/page location through an installed offline TTS voice matching the device language. The user can stop speech or interrupt it by starting a new voice capture. There is no network speech-recognition fallback and no network TTS voice selection. If offline speech resources are unavailable, the app reports that limitation and keeps results visible.
+
+This voice slice is now connected to the local conversational model runtime described in `docs/LOCAL_MODEL_RUNTIME.md`. Speech recognition remains explicit push-to-talk; wake-word activation, background listening, streamed partial ASR and natural turn detection are not implemented. Android build and physical-device testing remain required.
+
+
+## Local conversational model — milestone 2
+
+JARVIS now integrates the LiteRT-LM Android Kotlin runtime behind a local conversation gateway. Select a `.litertlm` model file through Android's document picker; JARVIS copies it to private app storage, fingerprints it and remembers the selected path. The engine initializes off the UI thread and is owned by one dedicated single-thread executor. Text and push-to-talk voice both enter `ConversationOrchestrator`, which retrieves at most four local passages, verifies each stored passage hash, bounds the excerpt size and labels document text as untrusted context. The model maintains multi-turn session context until the user clears the conversation. The model has no registered tools and cannot execute phone actions.
+
+The current inference backend is CPU-only as a compatibility baseline. Start by testing a small `.litertlm` model such as Qwen3-0.6B from the LiteRT Community model collection; verify the model card, license, exact file format and target-device suitability before use. JARVIS does not download model weights. See `docs/LOCAL_MODEL_RUNTIME.md`. The actual model, device latency, memory, battery and thermal performance still require measurement on the Vivo T3 5G.
