@@ -368,3 +368,10 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - Finding: hosted runs 48518890637 and 48521745031 passed core tests and `assembleDebug` but failed at the Room migration instrumentation step: "Software CPU emulation (-accel off) is not supported. A hardware CPU accelerator is required".
 - Changed `.github/workflows/android-ci.yml`: enable KVM via udev rule before `android-emulator-runner`; headless emulator options; build with the repository Gradle wrapper (8.14.3) instead of a pinned Gradle 8.13; renamed the JDK step to match its JDK 21 setting.
 - Verification: pending the hosted run triggered by this push; record its result before claiming the migration gate passes.
+
+## 2026-12-10 — First on-device install; edge-to-edge inset fix
+
+- Installed the debug APK from `main` (`ec11672`) on the target phone (vivo V2334, MediaTek MT6886, Android 16 / API 36, ~7.6 GB RAM). App launched without crash (cold display 1.4 s); UI reported "Offline voice ready (en-US)". No model imported yet, so model, chat and voice turns remain NOT VERIFIED on device.
+- Bug found on device: with targetSdk 35 on Android 15+, the app is drawn edge-to-edge and the title overlapped the status bar while bottom text ran under the navigation bar.
+- Fix: call `enableEdgeToEdge()` and apply `safeDrawingPadding()` (system bars + display cutout + IME) to the home screen scroll container in `MainActivity.kt`.
+- Verification: `./gradlew :app:assembleDebug` passed; reinstalled on the device and confirmed by screenshots that the title clears the status bar and content ends above the navigation bar.
