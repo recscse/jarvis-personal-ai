@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
     private var modelStatus by mutableStateOf("Choose a .litertlm model file to enable local conversation.")
     private var modelReady by mutableStateOf(false)
     private var modelBusy by mutableStateOf(false)
+    private var taskEntryBusy by mutableStateOf(false)
     private var chatTranscript by mutableStateOf(emptyList<ChatEntry>())
     private var chatSources by mutableStateOf(emptyList<ConversationEvidence>())
     private var speakWhenComplete = false
@@ -240,12 +241,13 @@ class MainActivity : ComponentActivity() {
             if (speakReply) voiceController?.speak(modelStatus)
             return
         }
-        if (modelBusy) {
-            modelStatus = "JARVIS is still generating the previous response."
+        if (modelBusy || taskEntryBusy) {
+            modelStatus = "JARVIS is still completing the previous task."
             return
         }
         speakWhenComplete = speakReply
         modelBusy = true
+        taskEntryBusy = true
         modelStatus = "JARVIS is recording this turn and preparing its response…"
         chatSources = emptyList()
         chatTranscript = chatTranscript + listOf(ChatEntry("You", question), ChatEntry("JARVIS", ""))
@@ -278,6 +280,8 @@ class MainActivity : ComponentActivity() {
                 modelStatus = messageText
                 modelBusy = false
                 speakWhenComplete = false
+            } finally {
+                taskEntryBusy = false
             }
         }
     }
@@ -370,7 +374,7 @@ class MainActivity : ComponentActivity() {
                     Text("SHA-256: ${document.contentSha256}", style = MaterialTheme.typography.bodySmall)
                 }
                 Text("Local conversation model", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = { modelPicker.launch(arrayOf("*/*")) }, enabled = !modelBusy) {
+                Button(onClick = { modelPicker.launch(arrayOf("*/*")) }, enabled = !modelBusy && !taskEntryBusy) {
                     Text("Choose .litertlm model")
                 }
                 Text(modelFileName, style = MaterialTheme.typography.bodySmall)
@@ -385,7 +389,7 @@ class MainActivity : ComponentActivity() {
                 )
                 Button(
                     onClick = { askJarvis(searchQuery) },
-                    enabled = searchQuery.isNotBlank() && modelReady && !modelBusy
+                    enabled = searchQuery.isNotBlank() && modelReady && !modelBusy && !taskEntryBusy
                 ) { Text(if (modelBusy) "Thinking…" else "Ask JARVIS") }
                 Button(onClick = { searchDocuments(searchQuery, speakResult = false) }, enabled = searchQuery.isNotBlank()) {
                     Text("Search documents only")
@@ -394,7 +398,7 @@ class MainActivity : ComponentActivity() {
                     onClick = {
                         if (voiceListening) voiceController?.stopListening() else startVoiceListening()
                     },
-                    enabled = modelReady && !modelBusy
+                    enabled = modelReady && !modelBusy && !taskEntryBusy
                 ) {
                     Text(if (voiceListening) "Stop listening" else "Ask JARVIS by voice")
                 }
@@ -419,7 +423,7 @@ class MainActivity : ComponentActivity() {
                             Text("${source.sourceName} · ${source.location}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    Button(onClick = { clearConversation() }, enabled = !modelBusy) {
+                    Button(onClick = { clearConversation() }, enabled = !modelBusy && !taskEntryBusy) {
                         Text("Clear conversation")
                     }
                 }
