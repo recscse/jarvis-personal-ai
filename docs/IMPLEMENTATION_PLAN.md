@@ -58,6 +58,16 @@ Verification:
 - `git diff --check` passed after final review.
 - NOT VERIFIED: Android Gradle build, Room KSP/schema generation, actual Room migration, emulator/device UI test, semantic model integration, semantic threshold calibration and Vivo T3 5G performance/thermal/battery measurements. The current environment has no Gradle executable, Android SDK or attached target device. No model download, paid API or cloud service was added.
 
+## Android build and device verification gate
+
+- [x] Add GitHub Actions CI for the actual Gradle core/JUnit tests and Android debug APK compilation using JDK 17, Gradle 8.13 and Android SDK 35.
+- [ ] Obtain a passing CI run; resolve real dependency, LiteRT-LM API and Room/KSP errors reported by the build.
+- [ ] Add/execute Room schema and migration tests using the Android/Room runtime.
+- [ ] Install and exercise the APK on the Vivo T3 5G; record model import, streaming, interruption, context compaction, ASR/TTS, memory, latency, battery and thermal results.
+- [ ] Benchmark at least two compatible model/runtime configurations before selecting a default.
+
+The workflow is committed as infrastructure, not as evidence that the build has passed. This development environment has JDK 21 but no Gradle executable, Android SDK or connected device, so the Android build cannot be truthfully marked verified here. See `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md`.
+
 ## Build verification
 
 Run with Android Studio or a machine with JDK 17, Android SDK platform 35 and Gradle 8.11+ available. The initial environment used to create this scaffold did not include the Android SDK/Gradle toolchain, so no build result is claimed.

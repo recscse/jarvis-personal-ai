@@ -29,6 +29,10 @@ The execution pipeline refuses unregistered or stale capabilities, undeclared/mi
 
 The core test source set includes lifecycle, authorization, ingestion, retrieval, evidence and conversation-orchestration tests. All 85 core test methods pass in a local reflection harness using Kotlin test assertions (not Gradle/JUnit); the pure Kotlin production core compiles with the available `kotlinc`. Four additional conversation smoke checks pass in a standalone harness. The Android/Room Gradle build, LiteRT-LM dependency/API compilation, Room KSP generation, voice recognizer/TTS runtime and Vivo T3 5G inference/UI integration remain unverified because this environment has no Gradle executable, Android SDK or connected device.
 
+## Automated Android build gate
+
+GitHub Actions now runs the real Gradle core test task and Android debug APK build for pull requests to `main` and pushes to `main`. The workflow uses JDK 17, Gradle 8.13 and Android SDK 35; the build compiles the declared LiteRT-LM dependency and Room/KSP integration. A successful run publishes the debug APK as a workflow artifact. This CI gate has been added to the repository; its first run must pass before the Android build can be called verified. See `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md` for the acceptance checklist and Vivo T3 5G test protocol.
+
 ## Build status
 
 The app uses the provider-independent model boundary with LiteRT-LM as its first local Android runtime. Model weights are user-selected and stored in app-private storage; no automatic download or cloud provider is configured. Android SDK/Gradle build verification must be run in an Android development environment with the required SDK installed. See `docs/LOCAL_MODEL_RUNTIME.md` and `docs/IMPLEMENTATION_PLAN.md`.
