@@ -1,9 +1,48 @@
 # Implementation plan — milestone 1
 
-> **Current handoff:** For a fresh coding session, read [`AGENTS.md`](../AGENTS.md) and [`AI_AGENT_START_HERE.md`](AI_AGENT_START_HERE.md) first. The dated sections below preserve historical milestone decisions; the newest engineering-log entry and live GitHub CI state determine what is currently verified. The Android CI gate is being brought to green before device acceptance work.
+> **Current handoff:** For a fresh coding session, read [`AGENTS.md`](../AGENTS.md) and [`AI_AGENT_START_HERE.md`](AI_AGENT_START_HERE.md) first. The current delivery roadmap below supersedes historical sequencing notes; dated progress sections remain as implementation history. Android CI passed on merged main (run 48513517294). The active feature branch `feat/central-intelligence-task-entry` wires text and push-to-talk turns through durable task orchestration and the existing action pipeline. Device runtime, Room migration and phone-action capabilities remain separately unverified/not yet implemented.
 
 
-## Approved product boundary
+## Current product direction and delivery roadmap
+
+JARVIS is an Android-first, local-first personal AI operating system. One central intelligence owns each user task and coordinates conversation, personal knowledge, research, registered capabilities and bounded specialists. The model proposes structured intent/plans/actions; trusted deterministic components enforce capability allowlists, permissions, approvals, execution journaling, recovery and independent postcondition verification.
+
+The initial Android voice interface is explicit push-to-talk. Text and voice must enter the same central task-entry path. The model currently has no general tool access and must not be allowed to invoke arbitrary Android APIs or side effects.
+
+### Delivery milestones
+
+1. **M0 — Build foundation:** Android CI using JDK 17, Gradle 8.13 and SDK 35. <b>Passed</b> on merged main, run 48513517294. Vivo T3 5G validation and Room migration tests remain open.
+2. **M1 — Central task entry:** one entry point for text and voice; persist each turn as a task; reuse the existing TaskOrchestrator, PipelineStepRunner, ActionExecutionPipeline, RoomTaskRepository and RoomExecutionJournal; return only after response-generation postconditions pass. <b>Active branch:</b> `feat/central-intelligence-task-entry`. This verifies generation completion, not factual accuracy.
+3. **M2 — Structured intent and planning:** model-backed schema-validated intent understanding; distinguish conversation, knowledge/research and actionable goals; build bounded plans with dependencies, expected outcomes, budgets and stop conditions; ask clarifying questions when needed.
+4. **M3 — First real capability:** register one useful, low-risk local capability and execute it end-to-end through the existing policy, approval, journal, reconciliation and verification pipeline. Start with an already-supported local operation such as selected-document search/inspection. Do not expose arbitrary model tool calling.
+5. **M4 — Complete foreground voice loop:** shared voice/text task lifecycle, transcript and progress UI, clarification, cancellation/interruption, spoken verified outcomes and human-reviewed English/Hindi/Hinglish evaluation. Keep wake-word/background listening deferred.
+6. **M5 — Android reliability:** install and test on Vivo T3 5G; validate model import/inference, ASR/TTS, permissions, lifecycle, process-death recovery, database schemas/migrations, latency, memory, battery and thermal behaviour.
+7. **M6 — Knowledge and research:** integrate selected-document retrieval, evidence-grounded synthesis and explicitly requested online research through the same task model.
+8. **M7 — Memory and continuation:** scoped working, episodic, semantic and procedural memory with user control, inspection, retention and secret exclusion.
+9. **M8 — Bounded specialists:** add research, document, planning/productivity and software-engineering workers only where delegation improves a real workflow. One central orchestrator owns the task.
+10. **M9 — Laptop agent:** secure pairing, identity, revocation and versioned capability protocol; begin with approved read-only workspaces.
+11. **M10 — Model evaluation/specialization:** compare local models on held-out JARVIS tasks; fine-tune only after human-reviewed, privacy-filtered evaluation data and measured baselines exist.
+12. **M11 — Advanced operation:** wake-word/background audio and optional home-server/hosted deployment after foreground reliability, battery/privacy behaviour and portable contracts are established.
+
+### Definition of done for every feature
+
+- Inspect and reuse existing implementation before adding abstractions.
+- Define observable acceptance criteria and tests before implementation.
+- Deliver a complete vertical slice, not a placeholder screen or model demo.
+- Cover permission denial, cancellation, errors, process death and safe recovery where applicable.
+- Persist task state before side effects; never replay an unknown outcome blindly.
+- Verify the actual postcondition independently. A generated answer is not proof that its claims are true.
+- Run core tests and the real Android CI build; use physical-device tests for hardware/lifecycle behaviour.
+- Update this plan, the dated engineering log and the private Notion JARVIS project summary.
+- Commit on a focused branch and open a PR. The owner reviews and merges.
+
+### Current implementation boundary
+
+The active central-task-entry slice treats a local conversational turn as a durable one-step task and invokes only the trusted local conversation capability. The local model still has no registered general-purpose tools and cannot perform phone actions. The next capability milestone must add one concrete operation through the same deterministic execution boundary before any wider agent/tool surface is enabled.
+
+---
+
+## Historical initial milestone boundary (superseded by the current roadmap above)
 
 Read-only question answering over user-selected PDF, TXT and Markdown files. Online research is optional and task-scoped. Scanned PDF OCR is deferred. No broad storage scan, messaging/OTP access, phone automation, write actions, voice, laptop agent or cloud orchestration in this milestone.
 
@@ -64,16 +103,19 @@ Verification:
 ## Android build and device verification gate
 
 - [x] Add GitHub Actions CI for the actual Gradle core/JUnit tests and Android debug APK compilation using JDK 17, Gradle 8.13 and Android SDK 35.
-- [ ] Obtain a passing CI run; resolve real dependency, LiteRT-LM API and Room/KSP errors reported by the build.
+- [x] Obtain a passing hosted CI run for the merged main commit: run 48513517294 completed successfully with :core:test and :app:assembleDebug.
 - [ ] Add/execute Room schema and migration tests using the Android/Room runtime.
 - [ ] Install and exercise the APK on the Vivo T3 5G; record model import, streaming, interruption, context compaction, ASR/TTS, memory, latency, battery and thermal results.
 - [ ] Benchmark at least two compatible model/runtime configurations before selecting a default.
 
-The workflow is committed as infrastructure, not as evidence that the build has passed. This development environment has JDK 21 but no Gradle executable, Android SDK or connected device, so the Android build cannot be truthfully marked verified here. See `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md`.
+The hosted CI run verifies the Gradle/JUnit core tests and Android debug APK compilation for the tested commit. It does not verify Room migration behaviour, model inference, ASR/TTS runtime or physical-device performance. See `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md`.
 
 ## Build verification
 
-Run with Android Studio or a machine with JDK 17, Android SDK platform 35 and Gradle 8.11+ available. The initial environment used to create this scaffold did not include the Android SDK/Gradle toolchain, so no build result is claimed.
+- Hosted Android CI passed on merged main commit `cef92d85933873f0e21cade5648eeb825c5667ab`, run [48513517294](https://github.com/recscse/jarvis-personal-ai/actions/runs/48513517294).
+- The workflow ran `:core:test` and `:app:assembleDebug` with JDK 17, Gradle 8.13 and Android SDK 35.
+- This does not establish physical-device behaviour, Room migration correctness, successful model inference, offline speech availability or Vivo T3 5G performance.
+- Re-run the same CI gate for every feature branch and test hardware-dependent behaviour on the actual device.
 
 
 ## Progress update — cognitive-core foundations
