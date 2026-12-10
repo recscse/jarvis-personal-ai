@@ -352,3 +352,9 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - Results: VERIFIED locally — 84 core JUnit tests pass (0 failures, 0 errors); Android app compiles with Kotlin 2.3 / AGP 8.13, Room KSP processing succeeds, `app-debug.apk` assembles; the Room migration instrumented-test APK (`:app:assembleDebugAndroidTest`) compiles but was not run on a device here.
 - Still NOT VERIFIED locally: hosted CI run on JDK 21, execution of Room migration tests on an emulator/device, PDFBox/LiteRT-LM runtime on real fixtures, on-device run.
 - Next: confirm the hosted Android CI gate on JDK 21, then continue priority 1 (local FTS retrieval and evidence-grounded answers).
+
+## 2026-12-10 — CI: enable KVM for emulator migration tests
+
+- Finding: hosted runs 48518890637 and 48521745031 passed core tests and `assembleDebug` but failed at the Room migration instrumentation step: "Software CPU emulation (-accel off) is not supported. A hardware CPU accelerator is required".
+- Changed `.github/workflows/android-ci.yml`: enable KVM via udev rule before `android-emulator-runner`; headless emulator options; build with the repository Gradle wrapper (8.14.3) instead of a pinned Gradle 8.13; renamed the JDK step to match its JDK 21 setting.
+- Verification: pending the hosted run triggered by this push; record its result before claiming the migration gate passes.
