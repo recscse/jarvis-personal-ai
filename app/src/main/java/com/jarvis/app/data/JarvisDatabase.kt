@@ -244,7 +244,7 @@ abstract class JarvisDatabase : RoomDatabase() {
     abstract fun documentDao(): DocumentDao
 
     companion object {
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("CREATE TABLE IF NOT EXISTS document_sources (sourceId TEXT NOT NULL, displayName TEXT NOT NULL, mediaType TEXT NOT NULL, byteSize INTEGER NOT NULL, contentSha256 TEXT NOT NULL, importedAtEpochMillis INTEGER NOT NULL, PRIMARY KEY(sourceId))")
                 database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_document_sources_contentSha256 ON document_sources(contentSha256)")
@@ -254,7 +254,7 @@ abstract class JarvisDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_2_3 = object : Migration(2, 3) {
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL(
                     "CREATE VIRTUAL TABLE IF NOT EXISTS document_passages_fts " +
