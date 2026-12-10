@@ -2,7 +2,6 @@ package com.jarvis.core.conversation
 
 import com.jarvis.core.documents.VerifiedPassageEvidence
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 data class ConversationEvidence(val sourceName: String, val location: String, val passageText: String)
 data class ConversationTurnResult(val answer: String, val evidence: List<ConversationEvidence>)
@@ -27,8 +26,9 @@ class ConversationOrchestrator(
     private val turnMutex = Mutex()
     private var modelResetRequired = false
 
-    suspend fun respond(userMessage: String, onPartial: (String) -> Unit = {}): ConversationTurnResult =
-        turnMutex.withLock {
+    suspend fun respond(userMessage: String, onPartial: (String) -> Unit = {}): ConversationTurnResult {
+        turnMutex.lock()
+        try {
             require(userMessage.isNotBlank()) { "Message cannot be blank" }
             require(userMessage.length <= MAX_USER_MESSAGE_CHARACTERS) { "Message is too long" }
             val evidence = evidenceRetriever.retrieve(userMessage).take(ConversationPromptBuilder.MAX_EVIDENCE_ITEMS)
@@ -56,18 +56,26 @@ class ConversationOrchestrator(
                 throw IllegalArgumentException("The local model returned an empty response")
             }
             contextWindow.record(userMessage, answer, contextPlan)
-            ConversationTurnResult(answer, evidence)
+            return ConversationTurnResult(answer, evidence)
+        } finally {
+            turnMutex.unlock()
         }
+    }
 
-    suspend fun resetConversation() = turnMutex.withLock {
+    suspend fun resetConversation() {
+        turnMutex.lock()
         try {
-            model.resetConversation()
-            contextWindow.clear()
-            modelResetRequired = false
-        } catch (failure: Throwable) {
-            contextWindow.clear()
-            modelResetRequired = true
-            throw failure
+            try {
+                model.resetConversation()
+                contextWindow.clear()
+                modelResetRequired = false
+            } catch (failure: Throwable) {
+                contextWindow.clear()
+                modelResetRequired = true
+                throw failure
+            }
+        } finally {
+            turnMutex.unlock()
         }
     }
 

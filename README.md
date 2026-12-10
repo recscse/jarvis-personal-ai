@@ -1,5 +1,8 @@
 # JARVIS — Local-first Personal AI
 
+> **AI coding assistant entry point:** Start with [`AGENTS.md`](AGENTS.md) and [`docs/AI_AGENT_START_HERE.md`](docs/AI_AGENT_START_HERE.md). They explain how to recover project context from a fresh clone, sync GitHub with the private Notion project page, check the current milestone and continue without relying on chat history. Tool-specific entry points are provided for Claude Code, Gemini, Cursor, Cline and GitHub Copilot.
+
+
 JARVIS is an open-source, local-first personal AI operating system. The initial target is Android, with a platform-independent cognitive core and permissioned device capabilities.
 
 > **Project status:** the Android-first cognitive core, selected-document ingestion, local FTS retrieval, passage integrity checks and deterministic evidence review are implemented in source. The app now has an explicit on-device push-to-talk path and a LiteRT-LM conversational runtime: the user imports a local `.litertlm` model, then text and voice share one multi-turn conversation coordinator. Each turn retrieves up to four relevant passages from user-imported documents and verifies their stored passage hashes before adding them as bounded, untrusted context. A configurable estimated context budget compacts long conversations by replaying the newest complete turns after a model reset; replayed history is explicitly untrusted and fresh document evidence is retrieved for every turn. Inference uses the LiteRT-LM CPU backend as a conservative baseline; GPU selection and Vivo T3 5G performance benchmarking remain pending. No model weights, paid API or cloud inference endpoint are bundled. The app's Android Gradle/Room build and physical-device inference are not yet verified in this environment. The existing extractive evidence-review panel remains separate from generated conversation and does not independently verify every model-generated sentence. Autonomous phone actions, background wake word, laptop agents and cloud orchestration remain deferred.
@@ -28,6 +31,10 @@ The cognitive core now includes a task orchestrator that resumes persisted lifec
 The execution pipeline refuses unregistered or stale capabilities, undeclared/missing arguments, expired or mismatched policy decisions, and unapproved external/high-impact actions. It persists the RUNNING state before dispatch and requires verification before a step becomes VERIFIED. Interrupted RUNNING or OUTCOME_UNKNOWN steps are routed to an explicit reconciliation interface rather than blindly replayed.
 
 The core test source set includes lifecycle, authorization, ingestion, retrieval, evidence and conversation-orchestration tests. All 85 core test methods pass in a local reflection harness using Kotlin test assertions (not Gradle/JUnit); the pure Kotlin production core compiles with the available `kotlinc`. Four additional conversation smoke checks pass in a standalone harness. The Android/Room Gradle build, LiteRT-LM dependency/API compilation, Room KSP generation, voice recognizer/TTS runtime and Vivo T3 5G inference/UI integration remain unverified because this environment has no Gradle executable, Android SDK or connected device.
+
+## Automated Android build gate
+
+GitHub Actions now runs the real Gradle core test task and Android debug APK build for pull requests to `main` and pushes to `main`. The workflow uses JDK 17, Gradle 8.13 and Android SDK 35; the build compiles the declared LiteRT-LM dependency and Room/KSP integration. A successful run publishes the debug APK as a workflow artifact. This CI gate has been added to the repository; its first run must pass before the Android build can be called verified. See `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md` for the acceptance checklist and Vivo T3 5G test protocol.
 
 ## Build status
 

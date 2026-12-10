@@ -1,5 +1,8 @@
 # Implementation plan — milestone 1
 
+> **Current handoff:** For a fresh coding session, read [`AGENTS.md`](../AGENTS.md) and [`AI_AGENT_START_HERE.md`](AI_AGENT_START_HERE.md) first. The dated sections below preserve historical milestone decisions; the newest engineering-log entry and live GitHub CI state determine what is currently verified. The Android CI gate is being brought to green before device acceptance work.
+
+
 ## Approved product boundary
 
 Read-only question answering over user-selected PDF, TXT and Markdown files. Online research is optional and task-scoped. Scanned PDF OCR is deferred. No broad storage scan, messaging/OTP access, phone automation, write actions, voice, laptop agent or cloud orchestration in this milestone.
@@ -57,6 +60,16 @@ Verification:
 - All 31 curated challenge fixtures matched their authored expected verdicts. This is regression conformance only, not independent accuracy evidence.
 - `git diff --check` passed after final review.
 - NOT VERIFIED: Android Gradle build, Room KSP/schema generation, actual Room migration, emulator/device UI test, semantic model integration, semantic threshold calibration and Vivo T3 5G performance/thermal/battery measurements. The current environment has no Gradle executable, Android SDK or attached target device. No model download, paid API or cloud service was added.
+
+## Android build and device verification gate
+
+- [x] Add GitHub Actions CI for the actual Gradle core/JUnit tests and Android debug APK compilation using JDK 17, Gradle 8.13 and Android SDK 35.
+- [ ] Obtain a passing CI run; resolve real dependency, LiteRT-LM API and Room/KSP errors reported by the build.
+- [ ] Add/execute Room schema and migration tests using the Android/Room runtime.
+- [ ] Install and exercise the APK on the Vivo T3 5G; record model import, streaming, interruption, context compaction, ASR/TTS, memory, latency, battery and thermal results.
+- [ ] Benchmark at least two compatible model/runtime configurations before selecting a default.
+
+The workflow is committed as infrastructure, not as evidence that the build has passed. This development environment has JDK 21 but no Gradle executable, Android SDK or connected device, so the Android build cannot be truthfully marked verified here. See `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md`.
 
 ## Build verification
 
