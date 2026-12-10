@@ -12,9 +12,9 @@ Read-only question answering over user-selected PDF, TXT and Markdown files. Onl
 4. Add strict UTF-8 TXT/Markdown extraction with heading and paragraph provenance.
 5. Add deterministic passage chunking and transactional Room source/passage persistence with duplicate-content protection.
 6. Add PDF text extraction with page-level provenance; never treat PDF bytes as text. (Implemented using PDFBox-Android; OCR remains deferred.)
-7. Add SQLite FTS retrieval and source inspection.
-8. Add model gateway interface and deterministic fake implementation.
-9. Add structured answer claims, evidence references and citation verification.
+7. Add SQLite FTS retrieval and source inspection. (FTS4 indexing, transactional ingestion, lexical ranking, source-located results and passage-hash-verified evidence lookup/source inspection are implemented.)
+8. Add model gateway interface and deterministic fake implementation. (Provider-independent contract and deterministic extractive test adapter are implemented; no production provider is selected.)
+9. Add structured answer claims, evidence references and citation verification. (Bounded claim contract, persisted evidence resolution, structural citation checks, per-passage lexical support and deterministic English-first four-way evidence evaluation are implemented; semantic entailment and broad paraphrase understanding remain.)
 10. Add optional research adapter after provider privacy, cost and terms review; test process-death recovery and benchmark on the Vivo T3 5G (8 GB RAM, 256 GB storage).
 
 ## Non-negotiable invariants
@@ -24,7 +24,7 @@ Read-only question answering over user-selected PDF, TXT and Markdown files. Onl
 - Research adapter is never called when disabled.
 - Model output cannot change permissions or task scope.
 - Unknown evidence IDs and claims without evidence are rejected or visibly marked.
-- A citation's structural validity is not proof of semantic entailment; semantic claim-support evaluation remains a required test layer.
+- A citation's structural validity is not proof of semantic entailment. The core now runs a deterministic English-first four-way evidence evaluator (SUPPORTED / CONTRADICTED / INSUFFICIENT / AMBIGUOUS), in addition to per-passage lexical support. It detects explicit negation, selected opposite predicates, numeric conflicts, certainty inflation, explicit historical/current mismatch and contradictions in retrieved passages omitted from the model citations. This is a conservative guardrail, not general semantic entailment.
 - Task state is durable before introducing long-running/background work.
 - Secrets and unrelated private data are never persisted or logged.
 
@@ -35,8 +35,28 @@ Read-only question answering over user-selected PDF, TXT and Markdown files. Onl
 - Implemented Android SAF selection, read-only access, persisted URI read permission and a 25 MiB streaming read limit.
 - Implemented Room source/passage entities, atomic source-plus-passage insertion, content-hash uniqueness and a 1-to-2 migration.
 - PDF text extraction is implemented with PDFBox-Android 2.0.27.0. Text is extracted page-by-page, bounded to 2,000 pages and 10 million extracted characters, and each passage retains its one-based page locator. Image-only/scanned PDFs fail clearly; OCR remains deferred.
-- SQLite FTS index, retrieval, fake model/research adapters and end-to-end answer tests remain to be implemented.
-- Actual Room migration tests and Android Gradle/KSP build remain unverified until a real Android toolchain is available.
+- SQLite FTS4 index, bounded candidate retrieval, deterministic lexical ranking and Android search UI are implemented. Results retain source name, page/heading/block location and matched terms. The Room 2-to-3 migration backfills the index.
+- Search results can be opened in a source-inspection panel. Evidence IDs resolve only to persisted passages; passage text SHA-256 and source fingerprint format are validated before evidence is returned. Original file bytes are intentionally not retained, so the import-time source fingerprint cannot be re-hashed later.
+- The provider-independent `ModelGateway`, deterministic extractive test adapter and bounded structured claim output are implemented. `AnswerGenerationService` refuses to call a model when evidence IDs are missing or invalid, validates output shape and verifies that each claim cites known persisted evidence.
+- Structural citation validity and lexical overlap are not semantic entailment. Evidence Intelligence 2.0 adds a bounded English/Hindi/Hinglish lexical normalizer, conservative entity mismatch and selected comparison checks, plus a 31-case curated challenge corpus. These fixtures are engineer-authored regression examples, not human-reviewed held-out data and not an accuracy benchmark. A pluggable `SemanticEvidenceJudge` and `HybridClaimEvidenceEvaluator` can combine a future local semantic model with deterministic checks; deterministic contradictions cannot be overridden, semantic support must be cited and above an explicitly configured score threshold, and mixed evidence remains ambiguous. The score is not a calibrated probability. No production semantic model is configured.
+- Android now exposes an explicitly labelled extractive evidence review from retrieved local passages. It uses `DeterministicExtractiveModelGateway`, so it is a source-review workflow, not natural-language answer generation. The Android app/Room Gradle build, KSP, migration and target-device UI remain unverified.
+- Actual Room migration tests and Android Gradle/KSP build remain unverified until a real Android toolchain is available. Direct SQLite FTS4 SQL and a pure Kotlin retrieval smoke test pass, but they do not substitute for Room/Android integration tests.
+
+## Evidence Intelligence 2.0 — implementation status
+
+Implemented locally:
+- Shared bounded token normalization for common English paraphrases and a small Hindi/Hinglish vocabulary, used by both lexical claim support and evidence evaluation.
+- Explicit negation detection in English, Hindi and Hinglish; simple named-entity mismatch filtering; selected comparison reversal checks; Hindi danda sentence splitting; stricter 0.70 support coverage and a lower conflict-only overlap floor so opposite predicates/numbers are not missed merely because the conflicting word differs.
+- 31 curated regression fixtures spanning paraphrases, Hindi/Hinglish, negation, temporal scope, named entities, comparisons, numeric conflicts, certainty, mixed sources and unrelated evidence.
+- `SemanticEvidenceJudge` and `HybridClaimEvidenceEvaluator` contracts with a configurable score threshold, cited-support requirement and deterministic contradiction floor. This is an integration seam only; no model runtime is present and the score threshold has not been calibrated.
+- Android “Review retrieved evidence” flow that verifies stored passage hashes and displays extractive excerpts, verdicts, reasons and source locations. It explicitly states that excerpts are not an AI-generated answer.
+
+Verification:
+- Pure Kotlin core compilation passed.
+- All 70 core test methods passed using a local Kotlin reflection runner and Kotlin test assertions; this is not Gradle/JUnit.
+- All 31 curated challenge fixtures matched their authored expected verdicts. This is regression conformance only, not independent accuracy evidence.
+- `git diff --check` passed after final review.
+- NOT VERIFIED: Android Gradle build, Room KSP/schema generation, actual Room migration, emulator/device UI test, semantic model integration, semantic threshold calibration and Vivo T3 5G performance/thermal/battery measurements. The current environment has no Gradle executable, Android SDK or attached target device. No model download, paid API or cloud service was added.
 
 ## Build verification
 
@@ -95,3 +115,101 @@ Implemented in `core/documents`:
 - Deterministic chunking with bounded overlap and preference for paragraph, sentence and word boundaries.
 
 Verification: all production Kotlin core sources compile with the installed `kotlinc`; a standalone smoke test confirmed short-document handling, multi-chunk limits, original-text offset fidelity and adjacent-chunk overlap. This is not a Gradle/JUnit run. Android SAF, actual PDF parsing, Room persistence for sources/chunks, FTS indexing and UI remain unimplemented.
+
+
+## Progress update — deterministic Evidence Intelligence baseline
+
+Implemented in the platform-independent Kotlin core:
+- Added a pluggable `ClaimEvidenceEvaluator` interface and deterministic `RuleBasedClaimEvidenceEvaluator`.
+- Every claim receives one verdict: `SUPPORTED`, `CONTRADICTED`, `INSUFFICIENT` or `AMBIGUOUS`.
+- Evaluates all retrieved passages, requires supporting evidence to be cited, and detects relevant contradictions even if the model omits those passages from its citations.
+- Checks sentence-level explicit negation, a bounded set of opposite predicates, conflicting numeric values, certainty inflation and explicit past/current scope mismatch. Mixed support and contradiction is `AMBIGUOUS`.
+- Tightened lexical support so one individual cited passage must carry sufficient claim-term coverage; unrelated passages cannot combine partial word overlap into apparent support.
+- Integrated evidence verdicts into `AnswerGenerationService`; the result distinguishes structural citation validity, lexical support and evidence-verdict validation.
+- Added a versioned, handcrafted English regression fixture corpus and tests for all four verdicts, mixed/omitted contradictions, uncited-only support, unknown evidence and answer-service rejection.
+
+Verification:
+- `kotlinc core/src/main/kotlin -cp .../kotlinx-coroutines-core-jvm.jar` passed.
+- All 64 core test methods passed in a local reflection harness using Kotlin test assertions; this is not Gradle/JUnit.
+- `git diff --check` passed.
+- NOT VERIFIED: Android Gradle build, Room KSP/schema generation, actual Room migration, UI integration or target-device tests.
+
+Limitations: this is a deterministic English-first guardrail baseline, not a semantic entailment/NLI model. It does not reliably solve paraphrases/synonyms, entity attribution, coreference, nuanced comparisons, cross-sentence reasoning or Hindi/Hinglish. The fixture corpus is small and handcrafted, not a representative accuracy benchmark. No production model provider, paid API, cloud service or model download was added.
+
+Next: expand a held-out, human-reviewed evaluation corpus; add entity/temporal/paraphrase challenge cases; benchmark local semantic verification on the Vivo T3 5G; then connect verdicts to Android UI and complete Android build/device verification.
+
+
+# Voice milestone 1 — on-device push-to-talk
+
+## Delivered in source
+
+- [x] Explicit push-to-talk control and runtime microphone permission.
+- [x] On-device Android SpeechRecognizer path on API 31+; no network recognizer fallback.
+- [x] Device-locale recognition request with offline preference.
+- [x] Recognized text routes into the existing local document retrieval service.
+- [x] Spoken response is generated only from the highest-ranked retrieved passage and includes its source and page/heading location.
+- [x] Offline TTS voice selection filters out network-required voices and requires a matching device language.
+- [x] Stop-speaking control and interruption by starting a new voice capture.
+- [x] Recognition is cancelled and TTS stopped when the Activity leaves the foreground.
+- [x] Missing offline recognizer/voice is reported; no silent cloud fallback.
+
+## Not yet delivered
+
+- [ ] Android Gradle build, permission flow, recognizer and TTS verification on the Vivo T3 5G.
+- [ ] Hindi, English and Hinglish speech evaluation across noise conditions; current request uses the device locale and does not guarantee code-switching quality.
+- [ ] Streaming partial transcripts and natural end-of-turn detection.
+- [ ] Production conversational model connected to the central task orchestrator.
+- [ ] Multi-turn contextual dialogue, clarification and task continuation.
+- [ ] Wake-word activation and foreground-service/background audio design.
+
+## Acceptance boundary
+
+Milestone 1 is source-implemented but not device-verified. It supports a single explicit voice query against already imported documents and reads back a source-grounded excerpt. It must not be described as general voice conversation or autonomous voice-controlled phone operation. No paid service, cloud endpoint or model download was introduced.
+
+
+# Local conversational model — milestone 2
+
+## Delivered in source
+
+- [x] Added a platform-independent `ConversationalModelGateway` and `ConversationOrchestrator` as the single entry point for typed and spoken user turns.
+- [x] Each turn retrieves up to four passages from explicitly imported documents and resolves them through `PassageEvidenceLookupService`; only hash-verified stored passages are passed to the model.
+- [x] Added bounded prompt construction with source provenance and explicit untrusted-document boundaries.
+- [x] Added LiteRT-LM Android integration using a user-selected `.litertlm` file; model weights are copied into app-private storage, fingerprinted and remembered locally. No model download, cloud inference, API key or INTERNET permission is added.
+- [x] Engine initialization, conversation creation, streaming, cancellation and closure are serialized on one dedicated single-thread executor. Engine and conversation resources are closed in the required order.
+- [x] Added streamed response updates, multi-turn session context, explicit conversation reset and spoken response playback for voice-originated turns.
+- [x] Model has no registered tools and is explicitly instructed not to claim actions or treat document text as instructions. The existing deterministic task/action authorization pipeline remains separate.
+- [x] Upgraded build plugins to AGP 8.13.0, Kotlin 2.3.0 and KSP 2.3.4; added LiteRT-LM Android 0.18.0.
+
+## Runtime and model boundary
+
+- CPU backend is the initial compatibility baseline. GPU/NPU selection is deferred until target-device runtime support and performance are measured.
+- JARVIS does not bundle or download model weights. The user imports a compatible `.litertlm` file through the system document picker. Model import is capped at 3 GiB and stored under app-private files.
+- The Google LiteRT-LM API supports streamed multi-turn conversations; model selection and performance remain hardware-dependent. The initial target remains Vivo T3 5G (8 GB RAM / 256 GB storage).
+- The model's natural-language output is not independently sentence-verified by the existing claim/evidence evaluator. The UI labels it as model output and separately shows the local document context used.
+- No tool calling is enabled. Phone actions, messaging, calendar changes, external communication and other side effects remain unavailable to the model until explicit typed capability adapters and authorization/verification wiring are implemented.
+
+## Verification
+
+- Pure Kotlin production core compiled with the available `kotlinc`.
+- All 78 core test methods passed in a local reflection harness using Kotlin test assertions (not Gradle/JUnit).
+- Four standalone conversation smoke checks passed: prompt provenance/injection boundary, context size/count limits, retrieval-to-model orchestration and streamed partial response forwarding.
+- LiteRT-LM Android adapter compiled against temporary API stubs matching the documented API signatures; this is a syntax/type smoke check only, not compilation against the actual AAR.
+- `git diff --check` passed.
+- NOT VERIFIED: Gradle/AGP/KSP dependency resolution, actual LiteRT-LM AAR compilation, Android APK build, Room schema generation/migrations, physical model import, model initialization, streamed inference, ASR/TTS integration, and Vivo T3 5G latency/memory/thermal/battery measurements. This environment has no Gradle executable, Android SDK or attached device.
+
+## User setup required after the source is built
+
+1. Obtain a compatible `.litertlm` model from the LiteRT Community model collection and check its model card/license. A small Qwen3-0.6B model is the first benchmark candidate, not a final model selection.
+2. Install the JARVIS debug build on the Vivo T3 5G.
+3. In JARVIS, select the `.litertlm` file from the device's file picker and wait for local initialization.
+4. Test text conversation, follow-up context, clear-conversation, push-to-talk and offline TTS.
+5. Record first-load time, time-to-first-token, tokens/second, peak memory, battery and thermal behaviour before considering GPU or a larger model.
+
+## Still pending
+
+- [ ] Build and run on a real Android SDK/device; fix any actual LiteRT-LM API, native runtime or Room KSP integration issues found.
+- [ ] Benchmark at least two candidate models/backends on the Vivo T3 5G and select a default based on measured quality, latency, RAM and battery.
+- [x] Add conversation context compaction/token budgeting with a configurable fallback estimator; replace the heuristic with a model-specific tokenizer/context limit when supported and validate on-device.
+- [ ] Add human-reviewed held-out evaluations for English, Hindi and Hinglish, including speech recognition and answer quality.
+- [ ] Connect bounded specialist workers and typed capability proposals through the existing task orchestrator; keep all side effects behind deterministic policy, approvals and independent verification.
+- [ ] Add wake-word/background audio only after foreground voice, interruption and battery behaviour are stable.

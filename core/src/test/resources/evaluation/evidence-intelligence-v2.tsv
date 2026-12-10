@@ -1,0 +1,32 @@
+# id	claim	evidence passages separated by ||	expected verdict
+paraphrase_store	The app stores documents locally on the device.	The application saves files on this phone.	SUPPORTED
+paraphrase_retain	The software keeps selected files on the phone.	The app retains selected documents on the device.	SUPPORTED
+hinglish_store	JARVIS app phone mein selected files save karta hai.	The JARVIS application stores selected documents on the device.	SUPPORTED
+hindi_store	ऐप फोन में दस्तावेज़ सहेजता है।	The app stores documents on the device.	SUPPORTED
+hinglish_negation	JARVIS app phone mein files nahi save karta hai.	The JARVIS application stores files on the phone.	CONTRADICTED
+hindi_negation	ऐप फोन में दस्तावेज़ नहीं सहेजता है।	The app stores documents on the device.	CONTRADICTED
+english_negation	The service supports offline operation.	The service does not support offline operation.	CONTRADICTED
+numeric_conflict_v2	The service supports 24 concurrent workers.	The service supports 12 concurrent workers.	CONTRADICTED
+opposite_predicate_v2	The change increases throughput.	The change reduces throughput.	CONTRADICTED
+certainty_inflation_v2	The model always produces reliable answers.	The model may produce reliable answers.	INSUFFICIENT
+historical_scope_v2	The service is currently available in India.	The service was previously available in India.	INSUFFICIENT
+comparison_reversed	Alpha is faster than Beta.	Beta is faster than Alpha.	CONTRADICTED
+comparison_opposite	Alpha is faster than Beta.	Alpha is slower than Beta.	CONTRADICTED
+entity_attribution_mismatch	Maya supports offline mode.	Nexa supports offline mode.	INSUFFICIENT
+entity_attribution_match	Maya supports offline mode.	Maya supports offline mode.	SUPPORTED
+entity_not_in_evidence	The app supports offline mode.	The application supports offline mode.	SUPPORTED
+uncited_support	The app stores documents locally.	The app stores documents locally.	SUPPORTED
+mixed_evidence	The service supports offline operation.	The service supports offline operation.||The service does not support offline operation.	AMBIGUOUS
+uncited_contradiction	The service supports offline operation.	The service supports offline operation.||The service does not support offline operation.	AMBIGUOUS
+irrelevant_negative_sentence	The service supports offline operation.	The service supports offline operation. The weather is not sunny.	SUPPORTED
+unrelated_evidence_v2	Quantum processors reduce hospital costs.	The phone stores selected documents.	INSUFFICIENT
+extra_context_year_v2	The service supports 8 concurrent workers.	As of 2025, the service supports 8 concurrent workers.	SUPPORTED
+hinglish_current_scope	JARVIS abhi offline operate karta hai.	JARVIS currently operates offline.	SUPPORTED
+hindi_current_scope	JARVIS अभी ऑफलाइन काम करता है।	JARVIS currently operates offline.	SUPPORTED
+hinglish_past_scope	JARVIS abhi offline operate karta hai.	JARVIS pehle offline operate karta tha.	INSUFFICIENT
+hindi_past_scope	JARVIS अभी ऑफलाइन काम करता है।	JARVIS पहले ऑफलाइन काम करता था।	INSUFFICIENT
+certainty_hinglish	JARVIS hamesha accurate answers deta hai.	JARVIS may provide accurate answers.	INSUFFICIENT
+hindi_certainty	JARVIS हमेशा सही जवाब देता है।	JARVIS शायद सही जवाब दे सकता है।	INSUFFICIENT
+comparison_same	Alpha is faster than Beta.	Alpha is faster than Beta.	SUPPORTED
+numeric_exact	The model supports 128 tokens.	The model supports 128 tokens.	SUPPORTED
+source_conflict_entity	Maya runs on Android.	Maya runs on Android.||Nexa runs on Android.	SUPPORTED

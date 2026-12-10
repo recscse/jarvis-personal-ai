@@ -1,0 +1,11 @@
+# id	claim	evidence passages separated by ||	expected verdict
+exact_support	The application stores selected documents locally on the device.	The application stores selected documents locally on the device.	SUPPORTED
+explicit_negation	The app stores documents locally.	The app does not store documents locally.	CONTRADICTED
+numeric_conflict	The service supports 12 concurrent workers.	The service supports 8 concurrent workers.	CONTRADICTED
+opposite_predicate	The update increases throughput.	The update decreases throughput.	CONTRADICTED
+certainty_inflation	The model always produces reliable answers.	The model may produce reliable answers.	INSUFFICIENT
+past_current_scope	The service is currently available in India.	The service was previously available in India.	INSUFFICIENT
+mixed_sources	The service supports offline operation.	The service supports offline operation.||The service does not support offline operation.	AMBIGUOUS
+unrelated_negative_sentence	The service supports offline operation.	The service supports offline operation. The weather is not sunny.	SUPPORTED
+unrelated_evidence	Quantum processors reduce hospital costs.	The phone stores selected documents.	INSUFFICIENT
+extra_context_year	The service supports 8 concurrent workers.	As of 2025, the service supports 8 concurrent workers.	SUPPORTED
