@@ -353,3 +353,18 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - Debug APK artifact `jarvis-debug-apk` uploaded (artifact ID `16391291671`); test/build report artifact `android-build-reports` uploaded (artifact ID `16390441807`).
 - This is hosted build/test evidence for the feature branch, not Vivo T3 5G runtime evidence. Room migration execution, actual local model inference, microphone/ASR/TTS behaviour, interruption on device and task records in the installed app remain unverified.
 - PR #4 remains open for owner review; no merge was performed.
+
+## 2026-12-10 — Local Gradle/Android build verification; JDK 21 toolchain
+
+- Selected task: verify the build locally with real Gradle/Android SDK and align the toolchain to JDK 21 (the installed JDK; no JDK 17 present).
+- Changed: `core/build.gradle.kts` and `app/build.gradle.kts` (JDK 17 -> 21 via `kotlin { jvmToolchain(21) }`; Java source/target 21), `.github/workflows/android-ci.yml` (setup-java 17 -> 21), added Gradle wrapper 8.14.3, committed Room-generated schemas `app/schemas/.../2.json` and `3.json`, ignored local `.codive/` index.
+- Commands: `./gradlew --no-daemon :core:test :app:assembleDebug` (Gradle 8.14.3, Corretto JDK 21.0.13, Android SDK 35), run after rebasing onto `origin/main` at `6b5d1a5`.
+- Results: VERIFIED locally — 84 core JUnit tests pass (0 failures, 0 errors); Android app compiles with Kotlin 2.3 / AGP 8.13, Room KSP processing succeeds, `app-debug.apk` assembles; the Room migration instrumented-test APK (`:app:assembleDebugAndroidTest`) compiles but was not run on a device here.
+- Still NOT VERIFIED locally: hosted CI run on JDK 21, execution of Room migration tests on an emulator/device, PDFBox/LiteRT-LM runtime on real fixtures, on-device run.
+- Next: confirm the hosted Android CI gate on JDK 21, then continue priority 1 (local FTS retrieval and evidence-grounded answers).
+
+## 2026-12-10 — CI: enable KVM for emulator migration tests
+
+- Finding: hosted runs 48518890637 and 48521745031 passed core tests and `assembleDebug` but failed at the Room migration instrumentation step: "Software CPU emulation (-accel off) is not supported. A hardware CPU accelerator is required".
+- Changed `.github/workflows/android-ci.yml`: enable KVM via udev rule before `android-emulator-runner`; headless emulator options; build with the repository Gradle wrapper (8.14.3) instead of a pinned Gradle 8.13; renamed the JDK step to match its JDK 21 setting.
+- Verification: pending the hosted run triggered by this push; record its result before claiming the migration gate passes.
