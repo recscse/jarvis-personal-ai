@@ -265,11 +265,11 @@ The next actionable gate after context compaction is real Android/Gradle verific
 4. Build a human-reviewed held-out English/Hindi/Hinglish evaluation corpus; keep it separate from engineer-authored regression fixtures.
 
 
-### CI follow-up — action runtime compatibility
+### CI follow-up — Android SDK package setup
 
-- The first hosted run (PR #3, run 48511983890) failed in the `Set up Android SDK` step before Gradle or tests started; all later build steps were skipped. This is an action-bootstrap failure, not evidence of a Kotlin, LiteRT-LM or Room compilation failure.
-- Updated workflow dependencies to current Node 24-compatible major releases: checkout v7, setup-java v6, setup-android v4, setup-gradle v6 and upload-artifact v7.
-- The exact action error text was not available through the GitHub run summary, so the failure cause is not asserted beyond the failing step. The next hosted run must verify this correction and then expose any actual Gradle/API/KSP errors.
+- The first hosted run (PR #3, run 48511983890) failed in `Set up Android SDK`. The job log shows `sdkmanager` attempted to install the removed `tools` package and exited with code 1 (`Failed to find package 'tools'`). Gradle and test steps were skipped.
+- Upgraded `android-actions/setup-android` from v3 to v4; its current setup no longer requests the deprecated `tools` package. The other workflow actions were also upgraded to Node 24-compatible releases: checkout v7, setup-java v6, setup-gradle v6 and upload-artifact v7.
+- The follow-up run passed Android SDK setup and Gradle provisioning, then exposed a separate Kotlin 2.3 coroutine-lock compilation error recorded below.
 
 
 ### CI follow-up — Kotlin 2.3 coroutine-lock compilation
