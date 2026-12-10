@@ -86,14 +86,15 @@ class CentralTaskEntry(
                         errorCode = "MISSING_MESSAGE"
                     )
                 try {
-                    generated = conversation.respond(prompt, onPartial)
+                    val response = conversation.respond(prompt, onPartial)
+                    generated = response
                     ExecutionResult(
                         executionId = ExecutionId(newId()),
                         status = ExecutionStatus.SUCCEEDED,
                         sideEffectState = SideEffectState.NOT_STARTED,
                         output = mapOf(
-                            "answer" to generated!!.answer,
-                            "evidence_count" to generated!!.evidence.size.toString()
+                            "answer" to response.answer,
+                            "evidence_count" to response.evidence.size.toString()
                         )
                     )
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -179,7 +180,7 @@ class CentralTaskEntry(
                     observedFacts = if (valid) listOf("The response-generation step is durably VERIFIED.") else emptyList(),
                     evidenceIds = emptySet(),
                     explanation = if (valid) {
-                        "The local response-generation task completed. Factual accuracy remains a separate evaluation."
+                        "Response generation completed; factual accuracy remains a separate evaluation."
                     } else {
                         "The response-generation postcondition was not established."
                     }
