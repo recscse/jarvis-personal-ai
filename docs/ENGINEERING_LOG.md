@@ -313,58 +313,36 @@ Make a fresh clone self-describing so an AI coding assistant in VS Code/GitHub C
 Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:assembleDebug` passing, then continue with Room migration tests and Vivo T3 5G acceptance. Keep the Notion project page and this log synchronized with each verified milestone.
 
 
-## 2026-12-10 — Central task entry and durable conversation execution
+## 2026-12-10 — Android CI baseline green; Room migration coverage in progress
 
-### Selected milestone
+### Verified on GitHub
 
-Reconcile the stale priority order with the approved JARVIS architecture and connect the existing text/voice conversation path to the already implemented durable task and action-execution foundations.
+- PR #3 (`ci(android): add reproducible Android build gate`) was merged into `main` at `cef92d85933873f0e21cade5648eeb825c5667ab`.
+- PR-head workflow run [48513517294](https://github.com/recscse/jarvis-personal-ai/actions/runs/48513517294) passed the platform-independent core tests and Android debug APK build.
+- Post-merge `main` workflow run [48514694168](https://github.com/recscse/jarvis-personal-ai/actions/runs/48514694168) also passed both tasks.
+- The cross-tool handoff files are present on `main`; a fresh clone can start from `AGENTS.md` and `docs/AI_AGENT_START_HERE.md`.
 
-### Repository inspection
+### Room migration inspection
 
-- Confirmed PR #3 was merged to `main` at `cef92d85933873f0e21cade5648eeb825c5667ab`.
-- Confirmed hosted Android CI run [48513517294](https://github.com/recscse/jarvis-personal-ai/actions/runs/48513517294) completed successfully.
-- Confirmed `MainActivity` previously called `ConversationOrchestrator.respond()` directly. The local model was tool-less, and the existing `TaskOrchestrator`, `PipelineStepRunner`, `ActionExecutionPipeline`, Room task repository and execution journal were not wired into the user-turn path.
-- Confirmed the task/action foundations and Room-backed persistence already exist; no new task state machine or parallel execution engine was introduced.
+- `JarvisDatabase` is schema version 3 and registers migrations 1→2 and 2→3.
+- Migration 1→2 creates document source/passage tables and their foreign-key/index definitions.
+- Migration 2→3 creates the FTS4 table and backfills existing passages.
+- The repository has no checked-in Room schema JSON for historical versions 1 and 2, and the Git history does not provide those historical schema exports. Do not fabricate those snapshots or claim Room MigrationTestHelper schema equivalence.
+- Added an Android instrumentation contract test that executes the actual registered migration objects against a version-1 SQLite fixture. It checks preservation of pre-existing data, document row retention, FTS4 backfill/search and expected indexes. This is a migration-SQL/data test, not a substitute for historical Room schema validation.
 
-### Implemented on `feat/central-intelligence-task-entry`
+### Current branch / PR
 
-- Added `CentralTaskEntry` as the shared text/voice user-turn entry point.
-- Each turn becomes a durable `Task` and one-step `SYNTHESIZE` plan.
-- The existing `TaskOrchestrator` owns lifecycle transitions; `PipelineStepRunner` and `ActionExecutionPipeline` invoke a single trusted capability: local conversational response generation.
-- Connected `RoomTaskRepository` and `RoomExecutionJournal` to the Android application.
-- Routed `MainActivity.askJarvis()` (used by both typed input and push-to-talk transcript) through the central task entry.
-- The response-generation postcondition verifies a non-empty response and the durable step transition. The verification explicitly does not claim factual correctness of model output.
-- Interrupted response generation is not automatically replayed. The model remains without general-purpose tools or authority to perform Android side effects.
-- Added core tests for successful task persistence/verification, model failure and blank-input rejection.
-- Updated `AGENTS.md`, `docs/IMPLEMENTATION_PLAN.md` and README with the current milestone sequence and CI evidence.
-
-### Verification
-
-- NOT RUN YET: Gradle/JUnit tests and Android APK build for this feature branch. The merged-main CI run does not verify these new changes.
-- NOT RUN YET: Vivo T3 5G runtime tests, Room migration tests and real microphone/offline-TTS validation.
-- No phone action capability, external integration, cloud inference, paid service, model download or new permission was introduced.
+- Branch: `test/room-migration-coverage`.
+- PR: [#5 — Room migration coverage](https://github.com/recscse/jarvis-personal-ai/pull/5).
+- Added Android instrumentation dependencies and an API 35 emulator step to Android CI.
+- Latest PR workflow run [48517384822](https://github.com/recscse/jarvis-personal-ai/actions/runs/48517384822) is in progress. The Android SDK setup step is still running; the migration test has not executed yet.
+- No merge, deployment or release has been performed.
 
 ### Next
 
-1. Run the feature branch through hosted Android CI; fix all compile/test failures.
-2. Verify the central task entry on the Vivo T3 5G using both typed and push-to-talk turns; inspect persisted task/plan/step and execution-journal records.
-3. Add schema-validated model intent understanding and bounded plan generation.
-4. Implement the first real low-risk local capability through the same registry, policy, journal, recovery and postcondition-verification path.
-
-
-### CI follow-up — response-generation verification test
-
-- First PR #4 run [48517016925](https://github.com/recscse/jarvis-personal-ai/actions/runs/48517016925) compiled the new production and test sources, then ran 87 core tests with one failure.
-- The failure was an assertion in `CentralTaskEntryTest` that expected the phrase `factual accuracy`; the final-verification explanation began the sentence with capitalized `Factual`. The task pipeline itself completed and the failure was only the case-sensitive test expectation.
-- Corrected the final-verification wording to use the expected lower-case phrase and removed unnecessary non-null assertions in the executor result construction.
-- Added a UI-level `taskEntryBusy` guard so the next turn cannot start in the short interval after model generation finishes but before the task journal and final postcondition verification complete.
-- Run [48517259332](https://github.com/recscse/jarvis-personal-ai/actions/runs/48517259332) was triggered for the UI lock correction. A further run is required for the final assertion-wording correction; do not treat the earlier failing run as current validation.
-
-
-### Recovery and status documentation follow-up
-
-- Hardened the response-generation reconciler: interrupted RUNNING and SUCCEEDED_UNVERIFIED steps are now durably moved to OUTCOME_UNKNOWN before the task is blocked. No interrupted attempt is automatically replayed.
-- Updated README verification statements to distinguish the passing merged-main CI run from the still-pending PR #4 feature-branch CI and physical-device validation.
+1. Inspect PR #5 CI and fix any real compile/emulator/test failures.
+2. After the migration contract test passes, recover or formally establish the historical Room v1/v2 schema baseline before adding Room schema-equivalence tests.
+3. Continue with the remaining device validation on the Vivo T3 5G: SAF persistence, retrieval/evidence, local model import/inference, context compaction/reset/cancellation, push-to-talk and offline TTS.
 
 
 ### PR #4 hosted verification — passed
