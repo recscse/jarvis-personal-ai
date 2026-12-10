@@ -45,6 +45,14 @@ jobs:
       - name: Build Android debug APK (includes Kotlin, LiteRT-LM and Room/KSP compilation)
         run: gradle --no-daemon :app:assembleDebug
 
+      - name: Run Room migration instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: gradle --no-daemon :app:connectedDebugAndroidTest
+
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v7
