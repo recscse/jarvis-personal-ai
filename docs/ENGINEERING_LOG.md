@@ -311,3 +311,35 @@ Make a fresh clone self-describing so an AI coding assistant in VS Code/GitHub C
 ### Next task
 
 Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:assembleDebug` passing, then continue with Room migration tests and Vivo T3 5G acceptance. Keep the Notion project page and this log synchronized with each verified milestone.
+
+
+## 2026-12-10 — Android CI baseline green; Room migration coverage in progress
+
+### Verified on GitHub
+
+- PR #3 (`ci(android): add reproducible Android build gate`) was merged into `main` at `cef92d85933873f0e21cade5648eeb825c5667ab`.
+- PR-head workflow run [48513517294](https://github.com/recscse/jarvis-personal-ai/actions/runs/48513517294) passed the platform-independent core tests and Android debug APK build.
+- Post-merge `main` workflow run [48514694168](https://github.com/recscse/jarvis-personal-ai/actions/runs/48514694168) also passed both tasks.
+- The cross-tool handoff files are present on `main`; a fresh clone can start from `AGENTS.md` and `docs/AI_AGENT_START_HERE.md`.
+
+### Room migration inspection
+
+- `JarvisDatabase` is schema version 3 and registers migrations 1→2 and 2→3.
+- Migration 1→2 creates document source/passage tables and their foreign-key/index definitions.
+- Migration 2→3 creates the FTS4 table and backfills existing passages.
+- The repository has no checked-in Room schema JSON for historical versions 1 and 2, and the Git history does not provide those historical schema exports. Do not fabricate those snapshots or claim Room MigrationTestHelper schema equivalence.
+- Added an Android instrumentation contract test that executes the actual registered migration objects against a version-1 SQLite fixture. It checks preservation of pre-existing data, document row retention, FTS4 backfill/search and expected indexes. This is a migration-SQL/data test, not a substitute for historical Room schema validation.
+
+### Current branch / PR
+
+- Branch: `test/room-migration-coverage`.
+- PR: [#5 — Room migration coverage](https://github.com/recscse/jarvis-personal-ai/pull/5).
+- Added Android instrumentation dependencies and an API 35 emulator step to Android CI.
+- Latest PR workflow run [48517384822](https://github.com/recscse/jarvis-personal-ai/actions/runs/48517384822) is in progress. The Android SDK setup step is still running; the migration test has not executed yet.
+- No merge, deployment or release has been performed.
+
+### Next
+
+1. Inspect PR #5 CI and fix any real compile/emulator/test failures.
+2. After the migration contract test passes, recover or formally establish the historical Room v1/v2 schema baseline before adding Room schema-equivalence tests.
+3. Continue with the remaining device validation on the Vivo T3 5G: SAF persistence, retrieval/evidence, local model import/inference, context compaction/reset/cancellation, push-to-talk and offline TTS.
