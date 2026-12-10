@@ -55,15 +55,21 @@ Acceptance criteria implemented; tests added and passing in the available enviro
 
 ## Current priority order
 
-1. **Finish the real Android CI gate:** get `:core:test` and `:app:assembleDebug` passing under JDK 17 / Gradle 8.13 / Android SDK 35; fix actual Kotlin, dependency, LiteRT-LM and Room/KSP errors exposed by CI.
-2. **Room correctness:** review generated schemas and add migration tests for every supported database version transition.
-3. **Vivo T3 5G validation:** install and exercise the APK; test document URI persistence, retrieval/evidence, user model import, streaming, follow-up context, compaction, reset/cancellation, push-to-talk and offline TTS.
-4. **Measured runtime and multilingual evaluation:** benchmark at least two compatible model/backend configurations for load time, TTFT, generation speed, peak memory, battery and thermal behaviour; create a human-reviewed held-out English/Hindi/Hinglish evaluation set.
-5. **Android interaction surfaces:** task timeline, source inspection, capability review and explicit approval UI, aligned with existing core contracts.
-6. **Bounded specialist capability integration:** model-proposed typed actions routed through the existing task orchestrator, allowlist, exact-action approval, durable journal, recovery/reconciliation and independent postcondition verification.
-7. **Authenticated laptop agent:** define pairing, identity and versioned cross-device capability protocol before implementing remote execution.
-8. **Model specialization:** only after consented, privacy-filtered, human-verified evaluation data and baseline benchmarks exist.
-9. **Wake-word/background audio:** only after foreground voice, interruption, privacy and battery behaviour are stable.
+The Android CI gate is implemented and has passed on the merged main commit (run 48513517294). Do not keep it as the next product milestone. Room/device hardening remains required, but it must proceed alongside delivery of the actual assistant experience rather than blocking it.
+
+1. **Central task entry (active feature branch):** route both text and push-to-talk voice through one durable task entry point. Reuse `TaskOrchestrator`, `PipelineStepRunner`, `ActionExecutionPipeline`, `RoomTaskRepository` and `RoomExecutionJournal`. The current slice journals local conversational response generation; it does not grant model tool access or claim phone actions.
+2. **Structured intent and planning:** add model-backed, schema-validated intent understanding and bounded plan generation. Distinguish conversation, knowledge/research and actionable goals; preserve clarification when intent or required arguments are uncertain.
+3. **First real capability vertical slice:** implement one useful, low-risk registered capability end-to-end (prefer selected-document search/inspection or another already-supported local operation). Include manifest, typed arguments, authorization, execution journal, safe cancellation/recovery, independent postcondition verification and visible task progress.
+4. **Voice interaction completion:** connect voice and text to the same task lifecycle; add turn status, clarification, interruption/cancellation and spoken verified outcomes. Test English, Hindi and Hinglish on the target device. Keep push-to-talk as the initial activation mode.
+5. **Android device validation and Room correctness:** install on Vivo T3 5G; verify model import/inference, ASR/TTS, lifecycle, document permissions and task persistence. Add Room schema/migration tests for every supported version transition.
+6. **Personal knowledge and research workflows:** unify imported-document retrieval, evidence-grounded synthesis and explicitly requested online research through the same task orchestration contracts.
+7. **Memory and multi-turn task continuation:** add scoped working, episodic, semantic and procedural memory with consent, inspection and retention controls. Do not persist secrets or transient sensitive content.
+8. **Bounded specialist runtime:** introduce research, document, planning/productivity and software-engineering specialists only when a task benefits from delegation. One central orchestrator owns the task; workers have explicit contracts, budgets and provenance.
+9. **Authenticated laptop device agent:** implement pairing, identity, revocation and a versioned capability protocol; start with approved read-only workspaces before write operations.
+10. **Model evaluation and specialization:** benchmark candidate local models and task-specific tool-use quality; fine-tune only after a human-reviewed, privacy-filtered held-out evaluation suite exists.
+11. **Wake-word/background audio and optional hosting:** defer until foreground voice is reliable. Add optional home-server/cloud hosting only through the existing portable contracts and explicit privacy controls.
+
+At every milestone, prioritize a complete working vertical slice over isolated infrastructure or placeholder abstractions. Continue to fix real bugs discovered during device testing without changing the approved architecture casually.
 
 ## Session continuity and synchronization
 
