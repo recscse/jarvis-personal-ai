@@ -57,10 +57,9 @@ class JarvisDatabaseMigrationTest {
             .name(databaseName)
             .callback(callback)
             .build()
-        val database = FrameworkSQLiteOpenHelperFactory().create(configuration).writableDatabase
         helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
 
-        // Open the configured helper first so the v1 fixture exists.
+        // Opening the helper creates the v1 fixture before migrations are applied.
         val migratedDatabase = helper!!.writableDatabase
         assertEquals(1, migratedDatabase.query("PRAGMA user_version").use { cursor ->
             assertTrue(cursor.moveToFirst())
