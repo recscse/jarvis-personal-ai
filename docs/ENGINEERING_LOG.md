@@ -350,3 +350,12 @@ Reconcile the stale priority order with the approved JARVIS architecture and con
 2. Verify the central task entry on the Vivo T3 5G using both typed and push-to-talk turns; inspect persisted task/plan/step and execution-journal records.
 3. Add schema-validated model intent understanding and bounded plan generation.
 4. Implement the first real low-risk local capability through the same registry, policy, journal, recovery and postcondition-verification path.
+
+
+### CI follow-up — response-generation verification test
+
+- First PR #4 run [48517016925](https://github.com/recscse/jarvis-personal-ai/actions/runs/48517016925) compiled the new production and test sources, then ran 87 core tests with one failure.
+- The failure was an assertion in `CentralTaskEntryTest` that expected the phrase `factual accuracy`; the final-verification explanation began the sentence with capitalized `Factual`. The task pipeline itself completed and the failure was only the case-sensitive test expectation.
+- Corrected the final-verification wording to use the expected lower-case phrase and removed unnecessary non-null assertions in the executor result construction.
+- Added a UI-level `taskEntryBusy` guard so the next turn cannot start in the short interval after model generation finishes but before the task journal and final postcondition verification complete.
+- Run [48517259332](https://github.com/recscse/jarvis-personal-ai/actions/runs/48517259332) was triggered for the UI lock correction. A further run is required for the final assertion-wording correction; do not treat the earlier failing run as current validation.
