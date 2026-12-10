@@ -164,10 +164,28 @@ class CentralTaskEntry(
                     )
                 },
                 pipeline = pipeline,
-                reconciler = StepReconciler { _, _, _ ->
-                    StepRunResult.Blocked(
-                        "A previous response-generation attempt was interrupted. It was not replayed automatically; submit the turn again."
-                    )
+                reconciler = StepReconciler { _, plan, step ->
+                    when (step.status) {
+                        StepStatus.RUNNING -> {
+                            repository.transitionStep(
+                                plan.id, step.id, StepStatus.RUNNING, StepStatus.OUTCOME_UNKNOWN
+                            )
+                            StepRunResult.OutcomeUnknown(
+                                "Response generation was interrupted before its result was durably recorded. Submit a new turn; the previous attempt was not replayed."
+                            )
+                        }
+                        StepStatus.SUCCEEDED_UNVERIFIED -> {
+                            repository.transitionStep(
+                                plan.id, step.id, StepStatus.SUCCEEDED_UNVERIFIED, StepStatus.OUTCOME_UNKNOWN
+                            )
+                            StepRunResult.OutcomeUnknown(
+                                "A response was generated but its postcondition was not durably verified before interruption. Submit a new turn; the previous attempt was not replayed."
+                            )
+                        }
+                        else -> StepRunResult.Blocked(
+                            "The previous response-generation outcome requires reconciliation. It was not replayed automatically."
+                        )
+                    }
                 }
             ),
             finalVerifier = FinalOutcomeVerifier { _, plan ->
