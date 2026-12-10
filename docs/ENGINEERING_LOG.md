@@ -279,3 +279,35 @@ The next actionable gate after context compaction is real Android/Gradle verific
 - Replaced `withLock` with explicit `turnMutex.lock()` plus `try/finally` `unlock()` in both `respond` and `resetConversation`. This retains serialized turn/reset ownership while allowing the gateway's suspend functions to execute in the suspending caller.
 - Local Kotlin 1.9 production compilation passed. All 85 core test methods passed in the local reflection harness with the test resources on its classpath; this is still not a Gradle/JUnit run and does not replace the hosted Kotlin 2.3 compile.
 - Next: rerun hosted CI; only after `:core:test` passes will `:app:assembleDebug` test actual LiteRT-LM and Room/KSP compilation.
+
+
+## 2026-12-10 — Cross-tool coding-agent handoff and repository/Notion synchronization
+
+### Goal
+
+Make a fresh clone self-describing so an AI coding assistant in VS Code/GitHub Copilot, Cursor, Claude Code, Gemini or Cline can resume JARVIS without relying on prior chat context or asking the owner to re-explain the project.
+
+### Delivered in the active PR #3 branch
+
+- Added `docs/AI_AGENT_START_HERE.md` as the canonical cross-tool/cross-machine bootstrap: mandatory files, first-session Git/CI inspection, source-of-truth precedence, Notion sync rules, build toolchain, security invariants and current milestone baseline.
+- Added tool-native entry points: `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `.cursor/rules/jarvis.mdc` and `.clinerules/01-jarvis.md`. Each points to the canonical `AGENTS.md` and start-here document rather than duplicating the project spec.
+- Strengthened `AGENTS.md` with mandatory bootstrap, Notion/GitHub synchronization, no-TinyFish-for-routine-repo-ops guidance and a refreshed priority order based on the actual current milestones.
+- Added the handoff link near the top of README and the implementation plan.
+- Confirmed the repository does not currently contain a Gradle wrapper. Until one is added, local builds require Gradle 8.13 installed on PATH; CI provisions the pinned Gradle version.
+
+### CI findings handled in the same active PR
+
+- Hosted run 48512969197 passed Android SDK setup and Gradle provisioning, then failed at `:core:compileKotlin` because `ConversationOrchestrator.kt` imports `kotlinx.coroutines.sync.Mutex` but `core/build.gradle.kts` declared coroutines as `testImplementation` only.
+- Promoted `kotlinx-coroutines-core:1.9.0` to `implementation` so production core sources can compile. This is a real build dependency correction, not a test-harness workaround.
+- A new CI run is triggered by the branch updates. Check its live status and fix further failures before claiming the Android build gate passes.
+
+### Verification boundary
+
+- GitHub contents API confirmed all new handoff files were created on `feat/android-build-ci`; PR #3 remains open and unmerged.
+- Previous hosted runs exposed and documented actual compile/setup failures; the current build after the coroutines dependency correction is not yet verified.
+- No local Gradle/Android build or physical-device test was performed in this session.
+- No TinyFish was used for repository, GitHub or Notion operations.
+
+### Next task
+
+Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:assembleDebug` passing, then continue with Room migration tests and Vivo T3 5G acceptance. Keep the Notion project page and this log synchronized with each verified milestone.
