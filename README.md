@@ -40,6 +40,8 @@ GitHub Actions now runs the real Gradle core test task and Android debug APK bui
 
 The app uses the provider-independent model boundary with LiteRT-LM as its first local Android runtime. Model weights are user-selected and stored in app-private storage; no automatic download or cloud provider is configured. Android SDK/Gradle build verification must be run in an Android development environment with the required SDK installed. See `docs/LOCAL_MODEL_RUNTIME.md` and `docs/IMPLEMENTATION_PLAN.md`.
 
+Requires JDK 21 and Android SDK 35. Build and test with `./gradlew :core:test :app:assembleDebug`.
+
 ## First milestone
 
 1. Cognitive core, state machine, action pipeline and Room-backed task/plan persistence.

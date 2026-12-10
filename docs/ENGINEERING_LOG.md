@@ -343,3 +343,12 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 1. Inspect PR #5 CI and fix any real compile/emulator/test failures.
 2. After the migration contract test passes, recover or formally establish the historical Room v1/v2 schema baseline before adding Room schema-equivalence tests.
 3. Continue with the remaining device validation on the Vivo T3 5G: SAF persistence, retrieval/evidence, local model import/inference, context compaction/reset/cancellation, push-to-talk and offline TTS.
+
+## 2026-12-10 — Local Gradle/Android build verification; JDK 21 toolchain
+
+- Selected task: verify the build locally with real Gradle/Android SDK and align the toolchain to JDK 21 (the installed JDK; no JDK 17 present).
+- Changed: `core/build.gradle.kts` and `app/build.gradle.kts` (JDK 17 -> 21 via `kotlin { jvmToolchain(21) }`; Java source/target 21), `.github/workflows/android-ci.yml` (setup-java 17 -> 21), added Gradle wrapper 8.14.3, committed Room-generated schemas `app/schemas/.../2.json` and `3.json`, ignored local `.codive/` index.
+- Commands: `./gradlew --no-daemon :core:test :app:assembleDebug` (Gradle 8.14.3, Corretto JDK 21.0.13, Android SDK 35), run after rebasing onto `origin/main` at `6b5d1a5`.
+- Results: VERIFIED locally — 84 core JUnit tests pass (0 failures, 0 errors); Android app compiles with Kotlin 2.3 / AGP 8.13, Room KSP processing succeeds, `app-debug.apk` assembles; the Room migration instrumented-test APK (`:app:assembleDebugAndroidTest`) compiles but was not run on a device here.
+- Still NOT VERIFIED locally: hosted CI run on JDK 21, execution of Room migration tests on an emulator/device, PDFBox/LiteRT-LM runtime on real fixtures, on-device run.
+- Next: confirm the hosted Android CI gate on JDK 21, then continue priority 1 (local FTS retrieval and evidence-grounded answers).
