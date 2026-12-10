@@ -311,3 +311,42 @@ Make a fresh clone self-describing so an AI coding assistant in VS Code/GitHub C
 ### Next task
 
 Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:assembleDebug` passing, then continue with Room migration tests and Vivo T3 5G acceptance. Keep the Notion project page and this log synchronized with each verified milestone.
+
+
+## 2026-12-10 — Central task entry and durable conversation execution
+
+### Selected milestone
+
+Reconcile the stale priority order with the approved JARVIS architecture and connect the existing text/voice conversation path to the already implemented durable task and action-execution foundations.
+
+### Repository inspection
+
+- Confirmed PR #3 was merged to `main` at `cef92d85933873f0e21cade5648eeb825c5667ab`.
+- Confirmed hosted Android CI run [48513517294](https://github.com/recscse/jarvis-personal-ai/actions/runs/48513517294) completed successfully.
+- Confirmed `MainActivity` previously called `ConversationOrchestrator.respond()` directly. The local model was tool-less, and the existing `TaskOrchestrator`, `PipelineStepRunner`, `ActionExecutionPipeline`, Room task repository and execution journal were not wired into the user-turn path.
+- Confirmed the task/action foundations and Room-backed persistence already exist; no new task state machine or parallel execution engine was introduced.
+
+### Implemented on `feat/central-intelligence-task-entry`
+
+- Added `CentralTaskEntry` as the shared text/voice user-turn entry point.
+- Each turn becomes a durable `Task` and one-step `SYNTHESIZE` plan.
+- The existing `TaskOrchestrator` owns lifecycle transitions; `PipelineStepRunner` and `ActionExecutionPipeline` invoke a single trusted capability: local conversational response generation.
+- Connected `RoomTaskRepository` and `RoomExecutionJournal` to the Android application.
+- Routed `MainActivity.askJarvis()` (used by both typed input and push-to-talk transcript) through the central task entry.
+- The response-generation postcondition verifies a non-empty response and the durable step transition. The verification explicitly does not claim factual correctness of model output.
+- Interrupted response generation is not automatically replayed. The model remains without general-purpose tools or authority to perform Android side effects.
+- Added core tests for successful task persistence/verification, model failure and blank-input rejection.
+- Updated `AGENTS.md`, `docs/IMPLEMENTATION_PLAN.md` and README with the current milestone sequence and CI evidence.
+
+### Verification
+
+- NOT RUN YET: Gradle/JUnit tests and Android APK build for this feature branch. The merged-main CI run does not verify these new changes.
+- NOT RUN YET: Vivo T3 5G runtime tests, Room migration tests and real microphone/offline-TTS validation.
+- No phone action capability, external integration, cloud inference, paid service, model download or new permission was introduced.
+
+### Next
+
+1. Run the feature branch through hosted Android CI; fix all compile/test failures.
+2. Verify the central task entry on the Vivo T3 5G using both typed and push-to-talk turns; inspect persisted task/plan/step and execution-journal records.
+3. Add schema-validated model intent understanding and bounded plan generation.
+4. Implement the first real low-risk local capability through the same registry, policy, journal, recovery and postcondition-verification path.
