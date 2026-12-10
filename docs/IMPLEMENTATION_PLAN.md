@@ -1,5 +1,8 @@
 # Implementation plan — milestone 1
 
+> **Current handoff:** For a fresh coding session, read [`AGENTS.md`](../AGENTS.md) and [`AI_AGENT_START_HERE.md`](AI_AGENT_START_HERE.md) first. The dated sections below preserve historical milestone decisions; the newest engineering-log entry and live GitHub CI state determine what is currently verified. The Android CI gate is being brought to green before device acceptance work.
+
+
 ## Approved product boundary
 
 Read-only question answering over user-selected PDF, TXT and Markdown files. Online research is optional and task-scoped. Scanned PDF OCR is deferred. No broad storage scan, messaging/OTP access, phone automation, write actions, voice, laptop agent or cloud orchestration in this milestone.
