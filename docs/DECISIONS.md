@@ -53,3 +53,14 @@ Format: ID, date, status, decision, reason, consequences.
 ## D-007 — Name "JARVIS" is for personal use (2026-12-10) — Decided
 
 - **Decision:** "JARVIS" is acceptable for this personal project. Choose a distinct name before any public app-store release.
+
+## D-009 — Low-power wake-word engine (2026-12-11) — **Pending owner decision**
+
+- **Context:** The first wake word (2026-12-11) loops the on-device Android speech recogniser. It needs no new files, but continuous full speech recognition costs more battery than a dedicated keyword-spotting model.
+- **Question:** May JARVIS bundle or import a small on-device wake-word model, and which one?
+- **Options proposed:**
+  - A. Keep the speech-recogniser loop; measure battery first and decide afterwards.
+  - B. openWakeWord-style model (Apache-2.0 code; check each model file's licence) trained on a synthetic "Hey JARVIS" phrase, imported by the owner like the `.litertlm` model.
+  - C. A commercial engine (for example Porcupine): needs an account/access key and accepts its terms; not local-first in licensing.
+- **Recommendation:** A now, then B if measured drain is too high. Any model stays on-device; no audio is stored.
+- **Blocked until decided:** adding any wake-word model file or new wake-word dependency.
