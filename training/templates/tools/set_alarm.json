@@ -1,0 +1,81 @@
+{
+ "tool": "set_alarm",
+ "variants": [
+  {
+   "args": {},
+   "slots": {
+    "time": "time_of_day"
+   },
+   "phrasings": {
+    "en": [
+     "set an alarm for {time}",
+     "wake me up at {time}",
+     "set alarm {time}",
+     "alarm for {time}",
+     "please set an alarm at {time}",
+     "i need an alarm at {time}",
+     "put an alarm for {time}"
+    ],
+    "hinglish": [
+     "{time} ka alarm laga do",
+     "{time} ka alarm lagao",
+     "mujhe {time} uthana",
+     "{time} par alarm set karo",
+     "alarm laga do {time}",
+     "{time} ka alarm set kar do"
+    ],
+    "hi": [
+     "{time} का अलार्म लगा दो",
+     "{time} का अलार्म लगाओ",
+     "मुझे {time} उठाना",
+     "{time} पर अलार्म लगा दो"
+    ]
+   }
+  },
+  {
+   "args": {},
+   "slots": {
+    "time": "time_of_day",
+    "label": "alarm_label"
+   },
+   "phrasings": {
+    "en": [
+     "set an alarm for {time} for {label}",
+     "alarm at {time} for {label}",
+     "wake me up at {time} for {label}"
+    ],
+    "hinglish": [
+     "{label} ke liye {time} ka alarm laga do",
+     "{time} ka alarm lagao {label} ke liye"
+    ],
+    "hi": [
+     "{label} के लिए {time} का अलार्म लगा दो"
+    ]
+   }
+  },
+  {
+   "clarify": "time",
+   "phrasings": {
+    "en": [
+     "set an alarm",
+     "i need an alarm",
+     "wake me up",
+     "set alarm",
+     "can you set an alarm",
+     "put an alarm"
+    ],
+    "hinglish": [
+     "alarm lagao",
+     "alarm laga do",
+     "ek alarm set karo",
+     "mujhe uthana hai alarm lagao"
+    ],
+    "hi": [
+     "अलार्म लगाओ",
+     "अलार्म लगा दो",
+     "एक अलार्म सेट करो"
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,164 @@
+{
+ "tool": "open_settings",
+ "variants": [
+  {
+   "args": {
+    "page": "wifi"
+   },
+   "phrasings": {
+    "en": [
+     "open wifi settings",
+     "open wi fi settings",
+     "open wireless settings",
+     "go to wifi settings",
+     "wifi settings",
+     "show me wifi settings"
+    ],
+    "hinglish": [
+     "wifi settings kholo",
+     "wifi ki settings kholo",
+     "wifi setting open karo"
+    ],
+    "hi": [
+     "वाईफाई सेटिंग्स खोलो",
+     "वाईफाई की सेटिंग खोलो"
+    ]
+   }
+  },
+  {
+   "args": {
+    "page": "bluetooth"
+   },
+   "phrasings": {
+    "en": [
+     "open bluetooth settings",
+     "go to bluetooth settings",
+     "bluetooth settings",
+     "show me bluetooth settings"
+    ],
+    "hinglish": [
+     "bluetooth settings kholo",
+     "bluetooth ki settings kholo",
+     "bluetooth setting open karo"
+    ],
+    "hi": [
+     "ब्लूटूथ सेटिंग्स खोलो",
+     "ब्लूटूथ की सेटिंग खोलो"
+    ]
+   }
+  },
+  {
+   "args": {
+    "page": "display"
+   },
+   "phrasings": {
+    "en": [
+     "open display settings",
+     "open screen settings",
+     "open brightness settings",
+     "go to display settings",
+     "display settings",
+     "show me display settings"
+    ],
+    "hinglish": [
+     "display settings kholo",
+     "screen settings kholo",
+     "display ki settings kholo",
+     "display setting open karo"
+    ],
+    "hi": [
+     "डिस्प्ले सेटिंग्स खोलो",
+     "स्क्रीन सेटिंग्स खोलो",
+     "डिस्प्ले की सेटिंग खोलो"
+    ]
+   }
+  },
+  {
+   "args": {
+    "page": "sound"
+   },
+   "phrasings": {
+    "en": [
+     "open sound settings",
+     "open volume settings",
+     "open ringtone settings",
+     "go to sound settings",
+     "sound settings",
+     "show me sound settings"
+    ],
+    "hinglish": [
+     "sound settings kholo",
+     "awaaz settings kholo",
+     "sound ki settings kholo",
+     "sound setting open karo"
+    ],
+    "hi": [
+     "साउंड सेटिंग्स खोलो",
+     "आवाज़ सेटिंग्स खोलो",
+     "साउंड की सेटिंग खोलो"
+    ]
+   }
+  },
+  {
+   "args": {
+    "page": "battery"
+   },
+   "phrasings": {
+    "en": [
+     "open battery settings",
+     "go to battery settings",
+     "battery settings",
+     "show me battery settings"
+    ],
+    "hinglish": [
+     "battery settings kholo",
+     "battery ki settings kholo",
+     "battery setting open karo"
+    ],
+    "hi": [
+     "बैटरी सेटिंग्स खोलो",
+     "बैटरी की सेटिंग खोलो"
+    ]
+   }
+  },
+  {
+   "args": {
+    "page": "apps"
+   },
+   "phrasings": {
+    "en": [
+     "open apps settings",
+     "open app settings",
+     "open applications settings",
+     "go to apps settings",
+     "apps settings",
+     "show me apps settings"
+    ],
+    "hinglish": [
+     "apps settings kholo",
+     "apps ki settings kholo",
+     "apps setting open karo"
+    ],
+    "hi": [
+     "ऐप्स सेटिंग्स खोलो",
+     "ऐप्स की सेटिंग खोलो"
+    ]
+   }
+  },
+  {
+   "clarify": "page",
+   "phrasings": {
+    "en": [
+     "open settings",
+     "go to settings"
+    ],
+    "hinglish": [
+     "settings kholo"
+    ],
+    "hi": [
+     "सेटिंग्स खोलो"
+    ]
+   }
+  }
+ ]
+}

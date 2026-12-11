@@ -1,0 +1,49 @@
+{
+ "tool": "open_app",
+ "variants": [
+  {
+   "args": {},
+   "slots": {
+    "app": "app_name"
+   },
+   "phrasings": {
+    "en": [
+     "open {app}",
+     "launch {app}",
+     "start {app}",
+     "open the {app} app",
+     "can you open {app}",
+     "please open {app}",
+     "go to {app}"
+    ],
+    "hinglish": [
+     "{app} kholo",
+     "{app} khol do",
+     "{app} open karo",
+     "{app} chalu karo",
+     "{app} kholna"
+    ],
+    "hi": [
+     "{app} खोलो",
+     "{app} खोल दो",
+     "{app} चालू करो"
+    ]
+   }
+  },
+  {
+   "clarify": "app",
+   "phrasings": {
+    "en": [
+     "open an app",
+     "open the app"
+    ],
+    "hinglish": [
+     "app kholo"
+    ],
+    "hi": [
+     "ऐप खोलो"
+    ]
+   }
+  }
+ ]
+}

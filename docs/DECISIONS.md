@@ -71,8 +71,8 @@ Format: ID, date, status, decision, reason, consequences.
 - **Reason:** Narrow tasks with a fixed tool list suit tiny models; they answer in milliseconds instead of seconds and are a practical way for the owner to build and own models.
 - **Consequences:** Build per `docs/SPECIALIST_MODELS_SPEC.md`. Micro-model output is an untrusted proposal like any model output; models are adopted only when they beat the rule baseline on an owner-written held-out set. Model files are imported, hash-recorded and never committed.
 
-## D-011 — Location of training code (2026-12-11) — **Pending owner decision**
+## D-011 — Location of training code (2026-12-11) — Decided
 
 - **Question:** May micro-model training scripts and synthetic data templates live in this repository under `training/`?
-- **Recommendation:** Yes for scripts, templates and tiny synthetic fixtures; never datasets, held-out sets, recordings or weights.
-- **Blocked until decided:** committing any training script or template to this repository (spec phase P5).
+- **Decision (owner, 2026-12-11):** Yes for scripts, templates and tiny synthetic fixtures; never datasets, held-out sets, recordings or weights.
+- **Consequences:** `training/` holds code, templates and test fixtures only. Generated data, checkpoints, `.jmm` files and reports go to `training/out/` (git-ignored) or outside the repository; the owner's held-out set stays outside the repository.

@@ -1,0 +1,119 @@
+{
+ "comment": "Inputs that are not phone tool requests; labelled {\"route\":\"qwen\"}. Include near misses that share words with tools.",
+ "phrasings": {
+  "en": [
+   "how does a battery work",
+   "what time is it in london",
+   "who invented the alarm clock",
+   "how to open a coconut",
+   "open a bank account",
+   "set the table for dinner",
+   "what is the capital of france",
+   "tell me a joke",
+   "explain photosynthesis",
+   "write a poem about rain",
+   "what is in my documents about the lease",
+   "summarise the pdf i imported",
+   "call mom",
+   "send a message to rahul",
+   "play some music",
+   "turn up the volume",
+   "book a cab to the airport",
+   "order a pizza",
+   "what is the weather today",
+   "how many calories in a banana",
+   "translate hello to hindi",
+   "who is the prime minister of india",
+   "what should i cook tonight",
+   "how do i fix a flat tyre",
+   "remind me to buy milk",
+   "what is a timer in electronics",
+   "is it safe to charge my phone overnight",
+   "which phone has the best battery",
+   "how do alarms work",
+   "how much storage does a 4k video use",
+   "what is wifi",
+   "good morning",
+   "thank you",
+   "how are you",
+   "what can you do",
+   "who are you"
+  ],
+  "hinglish": [
+   "battery kaise kaam karti hai",
+   "london me kitne baje hain",
+   "ek joke sunao",
+   "mummy ko call karo",
+   "rahul ko message bhejo",
+   "gaana chalao",
+   "volume badhao",
+   "cab book karo",
+   "pizza order karo",
+   "aaj mausam kaisa hai",
+   "khana kya banau",
+   "kaise ho",
+   "dhanyavaad",
+   "tum kaun ho",
+   "mere document me kya likha hai",
+   "doodh lene ki yaad dilana",
+   "alarm clock kisne banaya",
+   "phone raat bhar charge karna safe hai kya"
+  ],
+  "hi": [
+   "बैटरी कैसे काम करती है",
+   "एक चुटकुला सुनाओ",
+   "मम्मी को फोन करो",
+   "गाना चलाओ",
+   "आज मौसम कैसा है",
+   "भारत के प्रधानमंत्री कौन हैं",
+   "तुम कौन हो",
+   "धन्यवाद",
+   "आवाज़ बढ़ाओ"
+  ]
+ },
+ "topics": {
+  "en": [
+   "black holes",
+   "the french revolution",
+   "machine learning",
+   "cricket",
+   "the human heart",
+   "inflation",
+   "solar panels",
+   "the ramayana",
+   "electric cars",
+   "yoga"
+  ],
+  "hinglish": [
+   "cricket",
+   "yoga",
+   "mutual fund",
+   "ramayan",
+   "bitcoin"
+  ],
+  "hi": [
+   "रामायण",
+   "क्रिकेट",
+   "योग",
+   "सौर ऊर्जा"
+  ]
+ },
+ "topic_phrasings": {
+  "en": [
+   "what is {topic}",
+   "tell me about {topic}",
+   "explain {topic}",
+   "how does {topic} work",
+   "teach me about {topic}"
+  ],
+  "hinglish": [
+   "{topic} kya hai",
+   "{topic} ke baare me batao",
+   "{topic} samjhao"
+  ],
+  "hi": [
+   "{topic} क्या है",
+   "{topic} के बारे में बताओ"
+  ]
+ }
+}

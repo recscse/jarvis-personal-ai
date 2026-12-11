@@ -1,0 +1,37 @@
+{
+ "tool": "get_time",
+ "variants": [
+  {
+   "args": {},
+   "phrasings": {
+    "en": [
+     "what time is it",
+     "whats the time",
+     "tell me the time",
+     "what is the time now",
+     "current time",
+     "time please",
+     "what time is it right now",
+     "do you have the time"
+    ],
+    "hinglish": [
+     "kitne baje hain",
+     "abhi kitne baje hai",
+     "time kya hua hai",
+     "time batao",
+     "kya time ho raha hai",
+     "abhi ka time batao",
+     "time kitna hua",
+     "time kya hai"
+    ],
+    "hi": [
+     "कितने बजे हैं",
+     "समय क्या हुआ है",
+     "अभी क्या टाइम है",
+     "टाइम बताओ",
+     "अभी कितना बजा है"
+    ]
+   }
+  }
+ ]
+}

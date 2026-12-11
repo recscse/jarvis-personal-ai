@@ -1,0 +1,53 @@
+{
+ "tool": "get_today_events",
+ "variants": [
+  {
+   "args": {
+    "day": "today"
+   },
+   "phrasings": {
+    "en": [
+     "whats on my calendar today",
+     "do i have any meetings today",
+     "what is my schedule today",
+     "any events today",
+     "what do i have today"
+    ],
+    "hinglish": [
+     "aaj ka schedule kya hai",
+     "aaj koi meeting hai kya",
+     "aaj calendar me kya hai",
+     "aaj kya kya hai"
+    ],
+    "hi": [
+     "आज मेरे कैलेंडर में क्या है",
+     "आज कोई मीटिंग है क्या",
+     "आज का शेड्यूल क्या है"
+    ]
+   }
+  },
+  {
+   "args": {
+    "day": "tomorrow"
+   },
+   "phrasings": {
+    "en": [
+     "whats on my calendar tomorrow",
+     "do i have any meetings tomorrow",
+     "what is my schedule for tomorrow",
+     "any events tomorrow"
+    ],
+    "hinglish": [
+     "kal ka schedule kya hai",
+     "kal koi meeting hai kya",
+     "kal calendar me kya hai"
+    ],
+    "hi": [
+     "कल मेरे कैलेंडर में क्या है",
+     "कल कोई मीटिंग है क्या",
+     "कल का शेड्यूल क्या है"
+    ]
+   }
+  }
+ ]
+}

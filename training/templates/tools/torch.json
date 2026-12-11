@@ -1,0 +1,58 @@
+{
+ "tool": "torch",
+ "variants": [
+  {
+   "args": {
+    "on": "true"
+   },
+   "phrasings": {
+    "en": [
+     "turn on the torch",
+     "turn on the flashlight",
+     "torch on",
+     "flashlight on",
+     "switch on the torch",
+     "light on please"
+    ],
+    "hinglish": [
+     "torch jalao",
+     "torch on karo",
+     "flashlight on karo",
+     "torch chalu karo",
+     "light jala do"
+    ],
+    "hi": [
+     "टॉर्च जलाओ",
+     "टॉर्च चालू करो",
+     "फ्लैशलाइट ऑन करो"
+    ]
+   }
+  },
+  {
+   "args": {
+    "on": "false"
+   },
+   "phrasings": {
+    "en": [
+     "turn off the torch",
+     "turn off the flashlight",
+     "torch off",
+     "flashlight off",
+     "switch off the torch"
+    ],
+    "hinglish": [
+     "torch band karo",
+     "flashlight band karo",
+     "torch off karo",
+     "light band kar do",
+     "torch bujhao"
+    ],
+    "hi": [
+     "टॉर्च बंद करो",
+     "फ्लैशलाइट बंद करो",
+     "टॉर्च बुझाओ"
+    ]
+   }
+  }
+ ]
+}

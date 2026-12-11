@@ -1,0 +1,8 @@
+{"id":"ex1","input":"Battery kitni hai?","lang":"hinglish","expected":"{\"tool\":\"get_battery\",\"args\":{}}"}
+{"id":"ex2","input":"what's the time","lang":"en","expected":"{\"tool\":\"get_time\",\"args\":{}}"}
+{"id":"ex3","input":"बैटरी कितनी है","lang":"hi","expected":"{\"tool\":\"get_battery\",\"args\":{}}"}
+{"id":"ex4","input":"set an alarm for 6 am","lang":"en","expected":"{\"tool\":\"set_alarm\",\"args\":{\"time\":\"06:00\"}}"}
+{"id":"ex5","input":"alarm lagao","lang":"hinglish","expected":"{\"tool\":\"set_alarm\",\"clarify\":\"time\"}"}
+{"id":"ex6","input":"youtube kholo","lang":"hinglish","expected":"{\"tool\":\"open_app\",\"args\":{\"app\":\"youtube\"}}"}
+{"id":"ex7","input":"who wrote the ramayana","lang":"en","expected":"{\"route\":\"qwen\"}"}
+{"id":"ex8","input":"gaana chalao","lang":"hinglish","expected":"{\"route\":\"qwen\"}"}

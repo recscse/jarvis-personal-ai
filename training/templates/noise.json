@@ -1,0 +1,103 @@
+{
+ "comment": "ASR-style noise applied to generated inputs (spec §7.1). Probabilities are per example.",
+ "prefix_probability": 0.25,
+ "suffix_probability": 0.15,
+ "typo_probability": 0.2,
+ "prefixes": {
+  "en": [
+   "hey jarvis",
+   "jarvis",
+   "ok jarvis",
+   "please",
+   "hey"
+  ],
+  "hinglish": [
+   "jarvis",
+   "suno",
+   "zara",
+   "hey jarvis",
+   "please"
+  ],
+  "hi": [
+   "जार्विस",
+   "सुनो",
+   "ज़रा"
+  ]
+ },
+ "suffixes": {
+  "en": [
+   "please",
+   "jarvis",
+   "now",
+   "quickly"
+  ],
+  "hinglish": [
+   "please",
+   "yaar",
+   "jaldi",
+   "na"
+  ],
+  "hi": [
+   "जल्दी",
+   "प्लीज़"
+  ]
+ },
+ "typos": [
+  [
+   "kholo",
+   "kolo"
+  ],
+  [
+   "alarm",
+   "alaram"
+  ],
+  [
+   "battery",
+   "battry"
+  ],
+  [
+   "whatsapp",
+   "whatsap"
+  ],
+  [
+   "youtube",
+   "utube"
+  ],
+  [
+   "torch",
+   "tourch"
+  ],
+  [
+   "timer",
+   "taimer"
+  ],
+  [
+   "minute",
+   "mint"
+  ],
+  [
+   "settings",
+   "setting"
+  ],
+  [
+   "calendar",
+   "calender"
+  ],
+  [
+   "wifi",
+   "wify"
+  ],
+  [
+   "baje",
+   "bje"
+  ],
+  [
+   "laga do",
+   "lgado"
+  ],
+  [
+   "schedule",
+   "shedule"
+  ]
+ ]
+}

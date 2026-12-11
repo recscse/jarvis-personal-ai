@@ -502,3 +502,36 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - Results: VERIFIED locally — 175 core tests pass, 0 failures; debug APK builds; lint 0 errors (two warnings in the new store mirror existing `LocalModelFileStore` patterns). Desktop JVM, cold JIT, full-size model: f32 load 124 ms / 40-char generation 219 ms; int8 load 14 ms / generation 67 ms (second run, JIT warmer) — the runtime dequantises int8 to float32, so speed differences are warm-up, not maths.
 - NOT VERIFIED: load/generation time on the phone against the spec targets (load < 100 ms, generate < 50 ms) — P4 checklist in `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md`. If the phone misses the target, next steps are row-blocked matrix loops and caching the prompt prefix, measured before any change.
 - Next: device timing; then P5 (data generator, `train_micro.py`, `evaluate.py`, `.jmm` export) once the owner decides D-011.
+
+## 2026-12-11 — Spec phase P5: micro-model training pipeline (`training/`)
+
+- Selected task: `docs/SPECIALIST_MODELS_SPEC.md` phase P5 (owner request). Branch `feat/training-pipeline-p5`, based on `feat/micro-runtime-p4`.
+- Decision D-011 recorded as decided by the owner (2026-12-11): scripts, templates and tiny fixtures live in `training/`; datasets, held-out sets, checkpoints and weights never enter the repository. `.gitignore` now ignores `training/out/`, `*.jmm`, `*.pt`.
+- Python (`training/`, PyTorch only):
+  - `generate_dataset.py`: deterministic per seed, with 12 tool templates (en / Hinglish / Hindi), negatives, slot values and ASR noise. It generates times (am/pm, subah/shaam/raat/dopahar, saade/sawa/paune, Devanagari digits) and durations; outputs are canonical tool calls; ~20% are Qwen negatives and ~10% are other-domain commands labelled Qwen. It drops conflicting labels and splits dev by input hash. `train_data_version` hashes the templates, generator, seed, count and `tools_hash`.
+  - `train_micro.py`: nanoGPT-style model whose parameter names are the `.jmm` tensor names. Loss is computed only on output tokens; AdamW with warm-up and cosine decay; early stop on dev exact-match.
+  - `export_jmm.py`: writes f32 and int8 `.jmm` files plus a golden-logits fixture.
+  - `evaluate.py`: §7.4 metrics overall and per language, fallback-to-Qwen semantics for low-confidence or unparsed output, comparison with the rule router, `--model` domain scoping, and an ADOPT / DO NOT ADOPT verdict.
+  - `jarvis_micro/`: shared helpers, model and `.jmm` writer/reader. `README.md` gives the step-by-step workflow.
+- Kotlin (`core/.../micro/`):
+  - `ToolCallJson` (canonical tool-call text).
+  - `MicroPredictMain`: Gradle `:core:microPredict` runs the app's own runtime + `ToolCallParser`, or `RuleRouter`, over a cases file.
+  - `VerifyMicroModelMain`: Gradle `:core:verifyMicroModel` checks an exported model against its PyTorch fixture to 1e-4.
+  - Gradle path properties resolve from the repository root via `providers.gradleProperty`; `project.findProperty("model")` returned a Gradle internal object.
+- One definition, checked from both sides: `training/fixtures/` (alphabet, `normalizeUtterance` cases, canonical tool-call texts) is asserted by the Kotlin `TrainingParityTest` and by the Python tests; the tool list is the committed schema export.
+- Finding: PyTorch's default of 10 CPU threads was 100–250× slower than 1 thread for these tiny models on this machine; full-size step (batch 256) was 11.7 s / 4.5 s / 3.9 s at 1 / 2 / 4 threads. `--threads` defaults to min(4, cores).
+- End-to-end proof run (synthetic data only; not an adoption run):
+  - Generation: phone-info seed 1, 30,000 examples → 28,944 train / 1,056 dev, 5,153 unique inputs, 0 conflicts. Phone-control: 28,696 / 1,304, 12,233 unique.
+  - Training: full v1 size (850,688 parameters), batch 64, 900 steps (~2 epochs), 32 min on CPU. Best dev exact-match 0.95.
+  - Kotlin verify on the trained export: max |Δlogit| 8.3e-6 → OK.
+  - Scoring with the app's code on the synthetic dev split, int8 model, `--model phone-info`: exact 0.955, malformed 0.000, not-mine 0.966, wrong execution 0.039, coverage 0.944, precision 0.927. Rule router: coverage 0.384, precision 1.000. Verdict: DO NOT ADOPT. Wrong confident answers (date↔time, "battery kaise kaam karti hai" → get_battery) show the short run is undertrained; the gate works as designed.
+- Tests: Python 23 (parity, parser-equivalent rejections, generator determinism/validity/split/language coverage for both models, `.jmm` f32/int8 round-trip, model layout and size, training smoke + export, evaluation metrics and domain scoping); Kotlin +5 (`TrainingParityTest`).
+- Commands: `python -m pytest training/tests -q`; `./gradlew --no-daemon :core:test :app:assembleDebug :app:lintDebug`.
+- Results: VERIFIED locally. Python 23 passed. Core 180 tests, 0 failures. Debug APK builds. Lint 0 errors.
+- NOT VERIFIED:
+  - Owner's held-out set: none exists yet.
+  - A full-length training run (spec: 5–20 epochs, batch 256).
+  - Phone-control training.
+  - Anything on the phone.
+  - Python tests do not run in hosted CI (CI runs Gradle only).
+- Next (P6, owner): write the held-out sets outside the repository, extend templates, train full runs for both models, adopt only on ADOPT. Then wire the confident micro-model stage into `TurnRouter` behind `MicroModelSettings.useForRouting`.

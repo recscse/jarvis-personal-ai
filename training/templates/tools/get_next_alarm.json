@@ -1,0 +1,28 @@
+{
+ "tool": "get_next_alarm",
+ "variants": [
+  {
+   "args": {},
+   "phrasings": {
+    "en": [
+     "when is my next alarm",
+     "what time is my alarm",
+     "is there an alarm set",
+     "which alarm is next",
+     "when will my alarm ring"
+    ],
+    "hinglish": [
+     "agla alarm kab hai",
+     "alarm kitne baje ka hai",
+     "kal ka alarm kab hai",
+     "alarm laga hai kya"
+    ],
+    "hi": [
+     "अगला अलार्म कब है",
+     "अलार्म कितने बजे का है",
+     "अलार्म लगा है क्या"
+    ]
+   }
+  }
+ ]
+}

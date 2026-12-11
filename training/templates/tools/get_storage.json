@@ -1,0 +1,29 @@
+{
+ "tool": "get_storage",
+ "variants": [
+  {
+   "args": {},
+   "phrasings": {
+    "en": [
+     "how much storage do i have left",
+     "how much space is free",
+     "check storage",
+     "is my phone storage full",
+     "free space on my phone",
+     "storage left"
+    ],
+    "hinglish": [
+     "storage kitna bacha hai",
+     "phone me kitni jagah hai",
+     "memory kitni free hai",
+     "storage full hai kya"
+    ],
+    "hi": [
+     "स्टोरेज कितना बचा है",
+     "फोन में कितनी जगह है",
+     "मेमोरी कितनी खाली है"
+    ]
+   }
+  }
+ ]
+}

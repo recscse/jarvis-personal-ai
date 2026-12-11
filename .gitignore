@@ -5,3 +5,10 @@ local.properties
 *.iml
 .DS_Store
 .codive/
+
+# Micro-model training outputs (decision D-011): never commit datasets, checkpoints, weights or reports.
+training/out/
+*.jmm
+*.pt
+__pycache__/
+.pytest_cache/

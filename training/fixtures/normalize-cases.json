@@ -1,0 +1,45 @@
+{
+ "comment": "normalizeUtterance (core/.../routing/TurnRouter.kt) input -> output. Checked by TrainingParityTest and training/tests.",
+ "cases": [
+  {
+   "input": "What's the TIME?",
+   "normalized": "whats the time"
+  },
+  {
+   "input": "Hey JARVIS, battery kitni hai!!",
+   "normalized": "hey jarvis battery kitni hai"
+  },
+  {
+   "input": "  set   an alarm for 6:30 a.m.  ",
+   "normalized": "set an alarm for 6 30 a m"
+  },
+  {
+   "input": "बैटरी कितनी है?",
+   "normalized": "बैटरी कितनी है"
+  },
+  {
+   "input": "सुबह 6 बजे का अलार्म लगा दो।",
+   "normalized": "सुबह 6 बजे का अलार्म लगा दो"
+  },
+  {
+   "input": "Open WhatsApp — please",
+   "normalized": "open whatsapp please"
+  },
+  {
+   "input": "Timer: 5 min, ok?",
+   "normalized": "timer 5 min ok"
+  },
+  {
+   "input": "don’t open `youtube`",
+   "normalized": "dont open youtube"
+  },
+  {
+   "input": "torch on/off + 100%",
+   "normalized": "torch on off 100"
+  },
+  {
+   "input": "ज़रा व्हाट्सएप खोलो",
+   "normalized": "ज़रा व्हाट्सएप खोलो"
+  }
+ ]
+}

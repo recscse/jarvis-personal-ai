@@ -1,6 +1,6 @@
 # Specialist micro-models, phone tools and routing — build specification
 
-Status: **Specification (approved direction). P1 (tool contract), P2 (phone-info tools + rule router), P3 (phone-control tools, clarify flow, app-name resolver) and P4 (micro-model runtime, `.jmm` loader/importer, golden test) implemented in source 2026-12-11; P2–P4 not yet device-verified; later phases not yet implemented.** Decision D-010 records the owner's direction. Nothing in this document is built until the engineering log says so.
+Status: **Specification (approved direction). P1 (tool contract), P2 (phone-info tools + rule router), P3 (phone-control tools, clarify flow, app-name resolver) P4 (micro-model runtime, `.jmm` loader/importer, golden test) and P5 (training pipeline in `training/`) implemented in source 2026-12-11; P2–P4 not yet device-verified; no model trained by the owner yet (P6); later phases not yet implemented.** Decision D-010 records the owner's direction. Nothing in this document is built until the engineering log says so.
 
 Audience: the owner and any coding assistant implementing JARVIS. Read `AGENTS.md`, `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` first. This spec extends the existing control layer (`CapabilityManifest`, `ActionExecutionPipeline`, `TaskOrchestrator`, `RoomExecutionJournal`); it does not replace it.
 
@@ -277,11 +277,11 @@ header: { "name": "phone-info", "version": "2026.12.1", "arch": {...}, "vocab": 
 
 ## 7. Training
 
-Training code lives outside the app module. **Location pending decision D-011** (proposal: a `training/` folder in this repo containing scripts and synthetic templates only — never datasets, recordings, weights or personal data).
+Training code lives outside the app module, in `training/` (decision D-011): scripts, synthetic templates and tiny test fixtures only — never datasets, recordings, weights or personal data. See `training/README.md` for the step-by-step workflow.
 
 ### 7.1 Data generation
 
-`generate_dataset.py` reads `jarvis-tools-v<N>.json` and per-tool template files:
+`generate_dataset.py` reads `jarvis-tools-v<N>.json` and per-tool template files. *As implemented (P5): templates are JSON, not YAML (no extra dependency) — `training/templates/tools/<tool>.json` with `variants` (fixed `args`, `slots` naming a generator per argument, or `clarify`), plus `slots.json`, `negatives.json` and `noise.json`. The YAML below shows the intent:*
 
 ```yaml
 # templates/get_battery.yaml
@@ -396,6 +396,6 @@ Do not start P6 before P2–P5 are merged: the models need real tools, a parser 
 
 ## 12. Open questions for the owner
 
-- **D-011 (pending):** may training scripts and synthetic templates live in this repo under `training/`? (Datasets, held-out sets and weights stay outside regardless.)
+- **D-011 (decided 2026-12-11):** training scripts and synthetic templates live in this repo under `training/`; datasets, held-out sets and weights stay outside.
 - Batch C priorities after v1: calls/messages with approval, volume/DND, media control, or reminders?
 - Should the phone-info and phone-control specialists be one model with two output domains instead of two models? Default in this spec: two models, because they can be trained, evaluated and switched on independently; revisit after P6 measurements.

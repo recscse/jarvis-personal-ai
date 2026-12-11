@@ -1,0 +1,52 @@
+{
+ "tool": "set_timer",
+ "variants": [
+  {
+   "args": {},
+   "slots": {
+    "seconds": "duration"
+   },
+   "phrasings": {
+    "en": [
+     "set a timer for {seconds}",
+     "start a timer for {seconds}",
+     "timer for {seconds}",
+     "{seconds} timer",
+     "count down {seconds}",
+     "start a {seconds} timer"
+    ],
+    "hinglish": [
+     "{seconds} ka timer laga do",
+     "{seconds} ka timer lagao",
+     "timer lagao {seconds} ka",
+     "{seconds} ka timer set karo"
+    ],
+    "hi": [
+     "{seconds} का टाइमर लगा दो",
+     "{seconds} का टाइमर लगाओ",
+     "{seconds} का टाइमर सेट करो"
+    ]
+   }
+  },
+  {
+   "clarify": "seconds",
+   "phrasings": {
+    "en": [
+     "set a timer",
+     "start a timer",
+     "i need a timer",
+     "timer please"
+    ],
+    "hinglish": [
+     "timer lagao",
+     "timer laga do",
+     "ek timer set karo"
+    ],
+    "hi": [
+     "टाइमर लगाओ",
+     "टाइमर लगा दो"
+    ]
+   }
+  }
+ ]
+}

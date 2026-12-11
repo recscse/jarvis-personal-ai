@@ -1,0 +1,30 @@
+{
+ "tool": "get_network",
+ "variants": [
+  {
+   "args": {},
+   "phrasings": {
+    "en": [
+     "am i connected to the internet",
+     "am i on wifi",
+     "is the internet working",
+     "which network am i on",
+     "check my connection",
+     "am i online"
+    ],
+    "hinglish": [
+     "internet chal raha hai kya",
+     "wifi connected hai kya",
+     "net chal raha hai",
+     "kaunsa network hai",
+     "data on hai kya"
+    ],
+    "hi": [
+     "इंटरनेट चल रहा है क्या",
+     "वाईफाई जुड़ा है क्या",
+     "नेट चल रहा है क्या"
+    ]
+   }
+  }
+ ]
+}

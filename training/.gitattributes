@@ -1,0 +1,2 @@
+# Templates and fixtures are hashed into train_data_version; keep bytes identical on every OS.
+* text eol=lf

@@ -1,0 +1,89 @@
+{
+ "comment": "Canonical tool-call text (spec §3.2) for structured calls; argument values given as strings. Checked by TrainingParityTest (ToolCallJson) and training/tests (common.canonical).",
+ "calls": [
+  {
+   "call": {
+    "tool": "get_battery",
+    "args": {}
+   },
+   "text": "{\"tool\":\"get_battery\",\"args\":{}}"
+  },
+  {
+   "call": {
+    "tool": "get_today_events",
+    "args": {
+     "day": "tomorrow"
+    }
+   },
+   "text": "{\"tool\":\"get_today_events\",\"args\":{\"day\":\"tomorrow\"}}"
+  },
+  {
+   "call": {
+    "tool": "set_alarm",
+    "args": {
+     "time": "06:30"
+    }
+   },
+   "text": "{\"tool\":\"set_alarm\",\"args\":{\"time\":\"06:30\"}}"
+  },
+  {
+   "call": {
+    "tool": "set_alarm",
+    "args": {
+     "label": "gym",
+     "time": "18:00"
+    }
+   },
+   "text": "{\"tool\":\"set_alarm\",\"args\":{\"time\":\"18:00\",\"label\":\"gym\"}}"
+  },
+  {
+   "call": {
+    "tool": "set_timer",
+    "args": {
+     "seconds": "300"
+    }
+   },
+   "text": "{\"tool\":\"set_timer\",\"args\":{\"seconds\":300}}"
+  },
+  {
+   "call": {
+    "tool": "torch",
+    "args": {
+     "on": "false"
+    }
+   },
+   "text": "{\"tool\":\"torch\",\"args\":{\"on\":false}}"
+  },
+  {
+   "call": {
+    "tool": "open_app",
+    "args": {
+     "app": "व्हाट्सएप"
+    }
+   },
+   "text": "{\"tool\":\"open_app\",\"args\":{\"app\":\"व्हाट्सएप\"}}"
+  },
+  {
+   "call": {
+    "tool": "open_settings",
+    "args": {
+     "page": "wifi"
+    }
+   },
+   "text": "{\"tool\":\"open_settings\",\"args\":{\"page\":\"wifi\"}}"
+  },
+  {
+   "call": {
+    "tool": "set_alarm",
+    "clarify": "time"
+   },
+   "text": "{\"tool\":\"set_alarm\",\"clarify\":\"time\"}"
+  },
+  {
+   "call": {
+    "route": "qwen"
+   },
+   "text": "{\"route\":\"qwen\"}"
+  }
+ ]
+}

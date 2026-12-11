@@ -1,0 +1,35 @@
+{
+ "tool": "get_battery",
+ "variants": [
+  {
+   "args": {},
+   "phrasings": {
+    "en": [
+     "whats my battery",
+     "battery level",
+     "how much battery is left",
+     "how much charge is left",
+     "is my phone charging",
+     "battery percentage",
+     "check battery",
+     "what is the battery status",
+     "how much battery do i have"
+    ],
+    "hinglish": [
+     "battery kitni hai",
+     "kitna charge bacha hai",
+     "phone charge ho raha hai kya",
+     "battery kitna percent hai",
+     "battery check karo",
+     "charge kitna hai"
+    ],
+    "hi": [
+     "बैटरी कितनी है",
+     "फोन चार्ज हो रहा है क्या",
+     "कितना चार्ज बचा है",
+     "बैटरी कितने प्रतिशत है"
+    ]
+   }
+  }
+ ]
+}

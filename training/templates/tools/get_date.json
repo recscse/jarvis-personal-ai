@@ -1,0 +1,32 @@
+{
+ "tool": "get_date",
+ "variants": [
+  {
+   "args": {},
+   "phrasings": {
+    "en": [
+     "what is the date today",
+     "whats todays date",
+     "what day is it today",
+     "which day is it",
+     "tell me the date",
+     "what is today",
+     "date please"
+    ],
+    "hinglish": [
+     "aaj kaun sa din hai",
+     "aaj ki date kya hai",
+     "aaj kya tarikh hai",
+     "date batao",
+     "aaj kaunsa din hai"
+    ],
+    "hi": [
+     "आज कौन सा दिन है",
+     "आज की तारीख क्या है",
+     "आज क्या तारीख है",
+     "तारीख बताओ"
+    ]
+   }
+  }
+ ]
+}
