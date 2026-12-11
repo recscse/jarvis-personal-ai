@@ -22,7 +22,7 @@ object MicroPredictMain {
     /**
      * `rules|micro <cases.jsonl> <predictions.jsonl> [model.jmm] [now=HH:mm]`.
      * Each case line is `{"id": "...", "input": "..."}` (other fields ignored). Each prediction line is
-     * `{"id","output","parse"}` plus `status`, `mean_p`, `min_p` for micro-models. `output` is the canonical tool call when
+     * `{"id","output","parse"}` plus `status`, `mean_p`, `min_p`, `model_sha256` for micro-models. `output` is the canonical tool call when
      * the parser accepted it, otherwise the raw text; `parse` is `accepted` or the rejection code.
      */
     @JvmStatic
@@ -48,9 +48,12 @@ object MicroPredictMain {
             "micro" -> {
                 val modelPath = args.getOrNull(3)?.takeUnless { it.startsWith("now=") } ?: error("micro mode needs a model path")
                 val settings = MicroModelSettings()
-                val runtime = MicroGptRuntime(
-                    JmmReader.read(File(modelPath).readBytes(), ToolSchemaExporter().toolsHash(catalog), settings.maxFileBytes)
-                )
+                val bytes = File(modelPath).readBytes()
+                // Recorded on every line so training/adopt.py can prove which exact file was evaluated.
+                val sha256 = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                val file = JmmReader.read(bytes, ToolSchemaExporter().toolsHash(catalog), settings.maxFileBytes)
+                println("App adoption check for ${file.name}: ${settings.adoptionProblem(file) ?: "passes (can be switched on in the app)"}")
+                val runtime = MicroGptRuntime(file)
                 val parser = ToolCallParser(catalog)
                 cases.map { (id, input) ->
                     val generation = runtime.generate(normalizeUtterance(input), settings)
@@ -59,7 +62,8 @@ object MicroPredictMain {
                         is ToolCallParseResult.Rejected -> generation.text to parsed.reason.name
                     }
                     """{"id":${ToolCallJson.quote(id)},"output":${ToolCallJson.quote(text)},"parse":"$parse",""" +
-                        """"status":"${generation.status}","mean_p":${generation.meanProbability},"min_p":${generation.minProbability}}"""
+                        """"status":"${generation.status}","mean_p":${generation.meanProbability},"min_p":${generation.minProbability},""" +
+                        """"model_sha256":"$sha256"}"""
                 }
             }
             else -> error("mode must be rules or micro")

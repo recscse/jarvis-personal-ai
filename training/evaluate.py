@@ -119,7 +119,11 @@ def main():
     micro = {str(r["id"]): r for r in read_jsonl(args.micro)}
     rules = {str(r["id"]): r for r in read_jsonl(args.rules)} if args.rules else None
     langs = sorted({c.get("lang", "unknown") for c in cases})
-    report = {"model": args.model, "thresholds": {k: list(v) for k, v in THRESHOLDS.items()}, "min_mean": args.min_mean, "min_token": args.min_token,
+    shas = {r.get("model_sha256") for r in micro.values()}
+    if len(shas) > 1:
+        raise SystemExit("micro predictions come from more than one model file")
+    report = {"model": args.model, "model_sha256": next(iter(shas), None), "cases_file_lines": len(cases),
+              "cases_per_language": {lang: sum(1 for c in cases if c.get("lang", "unknown") == lang) for lang in langs}, "thresholds": {k: list(v) for k, v in THRESHOLDS.items()}, "min_mean": args.min_mean, "min_token": args.min_token,
               "overall": metrics(cases, micro, schema, args.min_mean, args.min_token), "per_lang": {}}
     for lang in langs:
         subset = [c for c in cases if c.get("lang", "unknown") == lang]

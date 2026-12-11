@@ -91,6 +91,20 @@ Make test files on the PC with `./gradlew :core:writeBenchmarkMicroModel` (rando
 - [ ] After the app's tool list changes (any future catalogue change), an old `.jmm` is refused with the tools_hash message.
 - [ ] Phone commands still answer exactly as before the import (micro-models are not used for routing yet).
 
+## Micro-model adoption and routing checklist (spec phase P6, added 2026-12-11, not yet device-verified)
+
+Needs an owner-trained, adopted model (`training/README.md` steps 1–7). Capture `adb logcat -s JarvisPerf:I`.
+
+- [ ] Importing a non-adopted `.jmm` (for example the benchmark file) shows "Not used for commands: not adopted …" and its switch is disabled.
+- [ ] Importing the `-adopted.jmm` shows "Adopted: switch it on below"; it starts switched off; the switch turns it on.
+- [ ] With it on: phrasings the rules already handle ("battery kitni hai") answer exactly as before, and logcat shows no `micro_route` line for them.
+- [ ] A phrasing only the model knows (from your held-out set) is answered by the tool; logcat shows `event=micro_route … outcome=tool ms=…`. Record the ms.
+- [ ] General questions still reach the conversation model; logcat shows `outcome=not_mine` or `low_confidence`.
+- [ ] The UI never freezes while a model runs; type quickly and tap repeatedly during a turn.
+- [ ] Without a conversation model loaded, a model-only phrasing still works; anything else asks you to load a model.
+- [ ] "Hey JARVIS, <model-only phrasing>" works by voice.
+- [ ] Re-importing any file switches the model off again.
+
 ## Device test record
 
 Record the handset's exact Android/Funtouch OS build, model file and SHA-256, runtime/library version, backend, test steps, raw measurements and observed failures. Do not infer GPU/NPU support from chipset specifications. Do not treat the 4,096-token heuristic as the model's actual context limit.

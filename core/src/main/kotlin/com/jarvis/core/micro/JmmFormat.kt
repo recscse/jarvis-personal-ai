@@ -133,6 +133,23 @@ class MicroVocab(val entries: List<String>) {
     }
 }
 
+/**
+ * Adoption record written by `training/adopt.py` after the owner's blind held-out evaluation passed (spec §7.4).
+ * It is evidence, not authority: [MicroModelSettings.adoptionProblem] re-checks it against the app's thresholds.
+ */
+data class JmmAdoption(
+    val adopted: Boolean,
+    val date: String,
+    val evaluatedSha256: String,
+    val heldOutCases: Int,
+    val notMineCases: Int,
+    val casesPerLanguage: Map<String, Int>,
+    val metrics: Map<String, Double>,
+    val beatsRules: Boolean,
+) {
+    fun metric(name: String, missing: Double = 0.0): Double = metrics[name] ?: missing
+}
+
 /** A loaded, validated `.jmm` file. Tensors are dequantized to float32. */
 class JmmFile(
     val name: String,
@@ -143,6 +160,7 @@ class JmmFile(
     val tensors: Map<String, FloatArray>,
     val trainDataVersion: String?,
     val quantized: Boolean,
+    val adoption: JmmAdoption? = null,
 )
 
 object JmmReader {
@@ -256,7 +274,29 @@ object JmmReader {
         slots.filter { (slot, spec) -> spec.second && slot !in tensors }.keys.firstOrNull()?.let {
             fail(JmmException.Code.MISSING_TENSOR, "required tensor '$it' is missing")
         }
-        return JmmFile(name, version, toolsHash, arch, vocab, tensors, trainDataVersion, anyQuantized)
+        val adoption = header["adoption"]?.let { parseAdoption(it) }
+        return JmmFile(name, version, toolsHash, arch, vocab, tensors, trainDataVersion, anyQuantized, adoption)
+    }
+
+    private fun parseAdoption(value: Any): JmmAdoption {
+        val a = value as? Map<*, *> ?: fail(JmmException.Code.MALFORMED_HEADER, "adoption must be an object")
+        fun counts(key: String): Map<String, Int> = (a[key] as? Map<*, *> ?: fail(JmmException.Code.MALFORMED_HEADER, "adoption.$key must be an object"))
+            .entries.associate { (k, v) -> (k as String) to ((v as? Long)?.takeIf { it in 0..Int.MAX_VALUE }?.toInt() ?: fail(JmmException.Code.MALFORMED_HEADER, "adoption.$key values must be counts")) }
+        val metrics = (a["metrics"] as? Map<*, *> ?: fail(JmmException.Code.MALFORMED_HEADER, "adoption.metrics must be an object"))
+            .entries.filter { it.value != null }
+            .associate { (k, v) -> (k as String) to ((v as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: fail(JmmException.Code.MALFORMED_HEADER, "adoption.metrics values must be numbers")) }
+        val sha = a.string("evaluated_sha256")
+        if (!HASH.matches(sha)) fail(JmmException.Code.MALFORMED_HEADER, "adoption.evaluated_sha256 must be 64 lowercase hex characters")
+        return JmmAdoption(
+            adopted = a["adopted"] as? Boolean ?: fail(JmmException.Code.MALFORMED_HEADER, "adoption.adopted must be a boolean"),
+            date = a.string("date"),
+            evaluatedSha256 = sha,
+            heldOutCases = a.int("held_out_cases"),
+            notMineCases = a.int("not_mine_cases"),
+            casesPerLanguage = counts("cases_per_language"),
+            metrics = metrics,
+            beatsRules = a["beats_rules"] as? Boolean ?: fail(JmmException.Code.MALFORMED_HEADER, "adoption.beats_rules must be a boolean"),
+        )
     }
 
     private fun checkRange(tensor: String, offset: Long, length: Long, dataLength: Int) {
@@ -292,6 +332,7 @@ object JmmWriter {
         tensors: Map<String, FloatArray>,
         quantizeMatrices: Boolean = false,
         trainDataVersion: String? = null,
+        adoption: JmmAdoption? = null,
     ): ByteArray {
         val slots = arch.tensorSlots()
         val data = java.io.ByteArrayOutputStream()
@@ -336,6 +377,16 @@ object JmmWriter {
             append(",\"tools_hash\":").append(quote(toolsHash))
             append(",\"dtype\":").append(quote(if (quantizeMatrices) "int8" else "f32"))
             trainDataVersion?.let { append(",\"train_data_version\":").append(quote(it)) }
+            adoption?.let { a ->
+                append(",\"adoption\":{\"adopted\":").append(a.adopted)
+                append(",\"date\":").append(quote(a.date))
+                append(",\"evaluated_sha256\":").append(quote(a.evaluatedSha256))
+                append(",\"held_out_cases\":").append(a.heldOutCases)
+                append(",\"not_mine_cases\":").append(a.notMineCases)
+                append(",\"cases_per_language\":").append(a.casesPerLanguage.entries.joinToString(",", "{", "}") { "${quote(it.key)}:${it.value}" })
+                append(",\"metrics\":").append(a.metrics.entries.joinToString(",", "{", "}") { "${quote(it.key)}:${it.value}" })
+                append(",\"beats_rules\":").append(a.beatsRules).append('}')
+            }
             append(",\"tensors\":").append(entries.joinToString(",", "[", "]"))
             append("}")
         }.toByteArray(Charsets.UTF_8)

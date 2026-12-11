@@ -9,6 +9,7 @@ import com.jarvis.core.routing.RouteDecision
 import com.jarvis.core.routing.SpokenDuration
 import com.jarvis.core.routing.SpokenTime
 import com.jarvis.core.routing.TurnRouter
+import com.jarvis.core.routing.TurnRouterStage
 import com.jarvis.core.routing.normalizeUtterance
 import com.jarvis.core.tools.ArgType
 import com.jarvis.core.tools.ArgumentNormalizer
@@ -21,6 +22,9 @@ import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 sealed interface CentralTaskEntryResult {
     data class Completed(
@@ -117,7 +121,13 @@ class CentralTaskEntry(
     private val isDeviceLocked: () -> Boolean = { false },
     private val replyComposer: ReplyComposer = ReplyComposer(),
     private val clarification: ClarificationSettings = ClarificationSettings(),
-    private val zone: () -> ZoneId = ZoneId::systemDefault
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
+    /**
+     * Adopted, switched-on micro-model stage (spec §5, phase P6), consulted only after [toolRouter] found nothing.
+     * It is slow compared with rules, so it runs only in suspending calls, on [specialistDispatcher].
+     */
+    private val specialistRouter: () -> TurnRouterStage? = { null },
+    private val specialistDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
     private val bindings: Map<String, ToolBinding> = toolBindings.associateBy { it.spec.modelName }
 
@@ -125,6 +135,11 @@ class CentralTaskEntry(
     private data class PendingClarification(val call: ToolCall.Invoke, val missingArgument: String, val askedAt: Instant)
 
     @Volatile private var pending: PendingClarification? = null
+
+    /** Last specialist decision, so a preview followed by the same turn costs one inference, not two. */
+    private data class SpecialistPreview(val router: TurnRouterStage, val text: String, val decision: RouteDecision?)
+
+    @Volatile private var specialistPreview: SpecialistPreview? = null
 
     init {
         require(bindings.size == toolBindings.size) { "Each tool may be bound only once" }
@@ -135,6 +150,19 @@ class CentralTaskEntry(
         val text = message.trim()
         if (activePending() != null && (isCancel(text) || answerPending(text) != null)) return true
         return when (val decision = route(text)) {
+            is RouteDecision.DirectToolCall -> decision.call.spec.modelName in bindings
+            is RouteDecision.Clarify -> decision.call.spec.modelName in bindings
+            else -> false
+        }
+    }
+
+    /**
+     * Like [routesToTool], but also asks the adopted micro-models (off the calling thread). Use it before deciding that a
+     * turn needs the conversation model; [routesToTool] alone stays rules-only so it is cheap enough for UI state.
+     */
+    suspend fun routesToToolIncludingSpecialists(message: String): Boolean {
+        if (routesToTool(message)) return true
+        return when (val decision = specialistRoute(message.trim())) {
             is RouteDecision.DirectToolCall -> decision.call.spec.modelName in bindings
             is RouteDecision.Clarify -> decision.call.spec.modelName in bindings
             else -> false
@@ -154,14 +182,14 @@ class CentralTaskEntry(
         activePending()?.let { waiting ->
             pending = null
             if (isCancel(question)) return CentralTaskEntryResult.Declined(waiting.call.spec.modelName, clarification.cancelledReply)
-            val routed = route(question)
+            val routed = fullRoute(question)
             if (routed !is RouteDecision.DirectToolCall && routed !is RouteDecision.Clarify) {
                 answerPending(question, waiting)?.let { completed ->
                     bindings[completed.spec.modelName]?.let { return prepareAndRun(question, completed, it, "clarification") }
                 }
             }
         }
-        when (val decision = route(question)) {
+        when (val decision = fullRoute(question)) {
             is RouteDecision.DirectToolCall -> bindings[decision.call.spec.modelName]?.let {
                 return prepareAndRun(question, decision.call, it, decision.source)
             }
@@ -222,6 +250,22 @@ class CentralTaskEntry(
 
     private fun route(question: String): RouteDecision =
         if (question.isBlank()) RouteDecision.Conversation else toolRouter?.route(question) ?: RouteDecision.Conversation
+
+    /** Rules first; then the adopted micro-models; otherwise conversation. */
+    private suspend fun fullRoute(question: String): RouteDecision {
+        val fast = route(question)
+        if (fast !is RouteDecision.Conversation) return fast
+        return specialistRoute(question) ?: RouteDecision.Conversation
+    }
+
+    private suspend fun specialistRoute(question: String): RouteDecision? {
+        if (question.isBlank()) return null
+        val router = specialistRouter() ?: return null
+        specialistPreview?.let { if (it.router === router && it.text == question) return it.decision }
+        val decision = withContext(specialistDispatcher) { router.route(question) }
+        specialistPreview = SpecialistPreview(router, question, decision)
+        return decision
+    }
 
     private suspend fun submitConversationTurn(question: String, onPartial: (String) -> Unit): CentralTaskEntryResult {
         val task = newTask(question)

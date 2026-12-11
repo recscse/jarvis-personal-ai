@@ -9,6 +9,7 @@ import com.jarvis.core.micro.JmmReader
 import com.jarvis.core.micro.MicroGeneration
 import com.jarvis.core.micro.MicroGptRuntime
 import com.jarvis.core.micro.MicroModelSettings
+import com.jarvis.core.micro.MicroSpecialist
 import java.io.File
 import java.security.MessageDigest
 
@@ -18,7 +19,7 @@ import java.security.MessageDigest
  * Files are chosen by the owner through the document picker; nothing is downloaded. A file is accepted only if it parses,
  * names a known specialist and carries the app's current `tools_hash`. After import the model is loaded once and a fixed
  * probe text is generated to measure load and generation time; only numbers are logged. Imported models are not used to
- * route commands until they pass evaluation (spec phase P6, [MicroModelSettings.useForRouting]).
+ * route commands unless adopted and switched on (spec phase P6, [MicroModelSettings.adoptionProblem]).
  */
 class MicroModelStore(
     context: Context,
@@ -29,7 +30,16 @@ class MicroModelStore(
     private val preferences = appContext.getSharedPreferences("jarvis_micro_models", Context.MODE_PRIVATE)
     private val directory = File(appContext.filesDir, "micro")
 
-    data class Installed(val name: String, val version: String, val sha256: String, val bytes: Long, val quantized: Boolean)
+    /** [adoptionProblem] is null when the model may route commands; [enabled] is the owner's switch. */
+    data class Installed(
+        val name: String,
+        val version: String,
+        val sha256: String,
+        val bytes: Long,
+        val quantized: Boolean,
+        val adoptionProblem: String?,
+        val enabled: Boolean,
+    )
 
     data class ImportReport(val installed: Installed, val loadMillis: Long, val generateMillis: Long, val generation: MicroGeneration)
 
@@ -39,7 +49,47 @@ class MicroModelStore(
         val version = preferences.getString("$name.version", null)
         val sha = preferences.getString("$name.sha256", null)
         if (!file.isFile || version == null || sha == null) null
-        else Installed(name, version, sha, file.length(), preferences.getBoolean("$name.quantized", false))
+        else Installed(
+            name, version, sha, file.length(), preferences.getBoolean("$name.quantized", false),
+            adoptionProblem(preferences.getString("$name.adoption_problem", null)),
+            preferences.getBoolean("$name.enabled", false),
+        )
+    }
+
+    /** Stored as "" when the model passed, the reason when it did not; absent for files imported before P6. */
+    private fun adoptionProblem(stored: String?): String? = when {
+        stored == null -> NOT_CHECKED
+        stored.isEmpty() -> null
+        else -> stored
+    }
+
+    /** The owner's switch. A model can be switched on only when its adoption record passes the app's re-check. */
+    fun setEnabled(name: String, enabled: Boolean) {
+        val model = installed().firstOrNull { it.name == name } ?: throw IllegalArgumentException("No $name micro-model is imported.")
+        require(!enabled || model.adoptionProblem == null) { "$name cannot route commands: ${model.adoptionProblem}" }
+        preferences.edit().putBoolean("$name.enabled", enabled).apply()
+    }
+
+    /**
+     * Loads every switched-on model whose file is unchanged since import and still passes the adoption re-check.
+     * Anything else is switched off. Call off the main thread.
+     */
+    fun loadSpecialists(): List<MicroSpecialist> = installed().filter { it.enabled }.mapNotNull { model ->
+        val bytes = File(directory, "${model.name}.jmm").readBytes()
+        val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val file = runCatching { JmmReader.read(bytes, toolsHash, settings.maxFileBytes) }.getOrNull()
+        val problem = when {
+            sha != model.sha256 -> "the file changed after import"
+            file == null -> "the file no longer matches this app's tool list"
+            else -> settings.adoptionProblem(file)
+        }
+        val domain = MicroSpecialist.DOMAINS[model.name]
+        if (problem != null || file == null || domain == null) {
+            preferences.edit().putBoolean("${model.name}.enabled", false).putString("${model.name}.adoption_problem", problem ?: "unknown specialist").apply()
+            null
+        } else {
+            MicroSpecialist.of(file, domain, settings)
+        }
     }
 
     /** Copies, validates, installs and benchmarks the selected file. Throws [IllegalArgumentException] with a user-facing reason. */
@@ -69,8 +119,11 @@ class MicroModelStore(
             .putString("${model.name}.version", model.version)
             .putString("${model.name}.sha256", sha256)
             .putBoolean("${model.name}.quantized", model.quantized)
+            .putString("${model.name}.adoption_problem", settings.adoptionProblem(model) ?: "")
+            // A newly imported file always starts switched off; the owner switches it on deliberately.
+            .putBoolean("${model.name}.enabled", false)
             .apply()
-        val installed = Installed(model.name, model.version, sha256, bytes.size.toLong(), model.quantized)
+        val installed = Installed(model.name, model.version, sha256, bytes.size.toLong(), model.quantized, settings.adoptionProblem(model), false)
         return benchmark(installed, destination)
     }
 
@@ -116,5 +169,8 @@ class MicroModelStore(
         else -> "Not a valid JARVIS micro-model (${error.code.name.lowercase()}): ${error.message}"
     }
 
-    companion object { private const val PERF_TAG = LiteRtLocalConversationRuntime.PERF_TAG }
+    companion object {
+        private const val PERF_TAG = LiteRtLocalConversationRuntime.PERF_TAG
+        private const val NOT_CHECKED = "imported before adoption checks existed; import it again"
+    }
 }

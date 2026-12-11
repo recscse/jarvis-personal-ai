@@ -19,7 +19,7 @@ object MicroAlphabet {
 /**
  * Builds a random-weight model at the full v1 size (4 layers, 4 heads, d_model 128, context 256; spec §6.1) for timing
  * load and generation on the phone before any trained model exists. Its output is meaningless; it is never used to route
- * commands (MicroModelSettings.useForRouting stays false).
+ * commands (it has no adoption record).
  */
 object BenchmarkMicroModel {
     val ARCH = JmmArch(layers = 4, heads = 4, embedding = 128, blockSize = 256, vocabSize = MicroAlphabet.V1.size)

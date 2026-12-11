@@ -80,8 +80,30 @@ The report scores each language separately against the adoption thresholds of sp
 | Correct clarify question | ≥ 90% |
 | Beats the rule router | Higher coverage, precision at least equal |
 
-Only a model that prints `ADOPT` should be imported for real use (spec phase P6). Until then the rule router stays in charge.
+Only a model that prints `ADOPT` may be adopted. Until then the rule router stays in charge.
 
-## 6. Import on the phone
+## 6. Adopt
 
-Copy `phone-info-int8.jmm` to the phone and use **Import .jmm micro-model** in JARVIS. The app checks the tool list (`tools_hash`), records the file's SHA-256 and shows load and generation times. Commands are not routed through micro-models until phase P6 switches them on.
+```bash
+python training/adopt.py --model training/out/models/phone-info/phone-info-int8.jmm --report training/out/eval/report.json
+```
+
+This writes `phone-info-int8-adopted.jmm`: the same weights, with an adoption record in the header. It refuses unless all of these hold:
+- the report says ADOPT;
+- it was scored with `--model phone-info`;
+- it scored this exact file (SHA-256);
+- the held-out set had 300+ cases, 100+ not-mine cases and 30+ cases in each of en, hi and hinglish.
+
+`:core:microPredict` prints the app's own verdict ("App adoption check …") for any `.jmm`.
+
+## 7. Import and switch on
+
+1. Copy the `-adopted.jmm` file to the phone and use **Import .jmm micro-model** in JARVIS.
+2. The app checks the tool list (`tools_hash`), records the SHA-256, re-checks the adoption record against its own thresholds and shows load and generation times.
+3. A new import always starts switched off. Tap **Use phone-info for commands**.
+
+From then on:
+- Rules still answer first.
+- The model is tried only for phrasings the rules miss, and its proposal is used only when it is confident and the parser accepts it.
+- A file that changes after import, or stops matching the tool list, is switched off automatically.
+- `adb logcat -s JarvisPerf:I` shows `event=micro_route` lines with timings and outcome codes only.

@@ -535,3 +535,31 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
   - Anything on the phone.
   - Python tests do not run in hosted CI (CI runs Gradle only).
 - Next (P6, owner): write the held-out sets outside the repository, extend templates, train full runs for both models, adopt only on ADOPT. Then wire the confident micro-model stage into `TurnRouter` behind `MicroModelSettings.useForRouting`.
+
+## 2026-12-11 — Spec phase P6 (engineering part): adoption gate and micro-model routing stage
+
+- Selected task: `docs/SPECIALIST_MODELS_SPEC.md` phase P6 (owner request). Branch `feat/specialist-adoption-p6`, based on `feat/training-pipeline-p5`.
+- What P6 needs from the owner and cannot be done by an assistant (spec §7.2): a blind held-out set in the owner's own phrasing (300+ per model, 100+ not-mine, all three languages), template extensions, full training runs. None exists yet. This entry covers everything else, so that adopting a good model is safe and a weak one cannot be adopted.
+- Design finding: `CentralTaskEntry.routesToTool` is synchronous and called from Compose UI state (`MainActivity` button `enabled`), so it must never run a model. It stays rules-only; a new suspending `routesToToolIncludingSpecialists` and `submit` run the micro stage on `Dispatchers.Default`, with a one-entry cache so preview + turn cost one inference. `askJarvis` previews off the main thread before deciding whether the conversation model is required, so `modelBusy` stays correct for model-claimed tool turns.
+- Core:
+  - `micro/MicroRouter.kt` — `MicroSpecialist` and `MicroRouter`. It runs after rules; each specialist gets normalised text, and a proposal is used only when complete, confident, parser-accepted against callable tools and in the specialist's own domain. Calls are serialised. A counts-only `MicroRouteEvent` is emitted per inference.
+  - `micro/JmmFormat.kt` — optional `adoption` header record (`JmmAdoption`), parsed strictly and writable for tests.
+  - `micro/MicroModelSettings.kt` — `useForRouting` replaced by `AdoptionThresholds` and `adoptionProblem(file)`, which re-checks every §7.4 threshold, the case minimums and the per-language minimums on the device.
+  - `orchestration/CentralTaskEntry.kt` — `specialistRouter` / `specialistDispatcher`; `fullRoute` = rules → specialists → conversation.
+  - `:core:microPredict` records `model_sha256` per prediction and prints the app's adoption verdict.
+- Training: `training/adopt.py` writes `<model>-adopted.jmm` with the record only if all of these hold: the report says ADOPT; it was scored with `--model` for this specialist; the SHA-256 of the scored file matches; there are 300+ cases, 100+ not-mine and 30+ in each language. `evaluate.py` records `model_sha256` and cases per language. README steps 6–7.
+- App:
+  - `MicroModelStore`: the adoption status is stored at import; every import starts switched off; `setEnabled` refuses non-adopted models.
+  - `loadSpecialists()` re-verifies the SHA-256, tools_hash and adoption on every load and switches off anything that fails.
+  - `MainActivity`: a per-model "Use … for commands" switch, the router rebuilt off the main thread, and the wake command lets micro-models try before asking for the conversation model. Logs `JarvisPerf event=micro_route model= status= outcome= ms=` only.
+- Tests:
+  - Kotlin +10: router accept/clarify/fall-through codes, callable-only, input limits; adoption round-trip and every threshold refusal; entry uses the specialist only after rules, with one inference for preview + turn, and ignores unconfident or other-domain output.
+  - Python +7: adopt writes the record and keeps the weights; refuses six kinds of weak or mismatched evidence.
+  - Cross-language: a Python-adopted file loads in Kotlin `JmmReader` and passes `adoptionProblem`; the unadopted original is refused. These were throwaway files in the session scratchpad, not committed.
+- Commands: `./gradlew --no-daemon :core:test :app:assembleDebug :app:lintDebug`; `python -m pytest training/tests -q`.
+- Results: VERIFIED locally. 190 core tests, 0 failures. 30 Python tests pass. Debug APK builds. Lint 0 errors (new warnings are KTX-style only).
+- NOT VERIFIED:
+  - Any adopted model: the owner's held-out sets and full training runs do not exist yet.
+  - Micro routing latency on the phone.
+  - Everything on the device (P6 checklist).
+- Next (owner): follow `training/README.md` steps 1–7 for phone-info, then phone-control. Next engineering phase after adoption evidence: P7 constrained decoding.

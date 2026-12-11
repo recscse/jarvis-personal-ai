@@ -10,6 +10,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
+import android.util.Log
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.os.Bundle
@@ -67,6 +68,8 @@ import com.jarvis.core.routing.RuleRouter
 import com.jarvis.core.routing.TurnRouter
 import com.jarvis.core.tools.JarvisToolCatalog
 import com.jarvis.core.tools.ToolSchemaExporter
+import com.jarvis.core.tools.ToolRegistry
+import com.jarvis.core.micro.MicroRouter
 import com.jarvis.core.conversation.toConversationEvidence
 
 /** [label] describes where an assistant reply came from (model output vs. verified phone data). */
@@ -95,6 +98,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var microModelStore: MicroModelStore
     private var microModelStatus by mutableStateOf("")
     private var microModelBusy by mutableStateOf(false)
+    private var microModels by mutableStateOf(emptyList<MicroModelStore.Installed>())
+    /** Adopted, switched-on micro-models (spec phase P6); null routes with rules only. Read by CentralTaskEntry. */
+    @Volatile private var microRouter: MicroRouter? = null
+    private lateinit var callableToolRegistry: ToolRegistry
     private var localModelRuntime: LiteRtLocalConversationRuntime? = null
     private var evidenceReview by mutableStateOf<AnswerGenerationResult?>(null)
     private var reviewMessage by mutableStateOf("Evidence review uses exact stored excerpts and deterministic checks; it is separate from conversational model output.")
@@ -186,8 +193,10 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             microModelStatus = try {
                 val report = withContext(Dispatchers.Default) { microModelStore.import(uri) }
+                reloadSpecialists()
                 "Imported ${report.installed.name} ${report.installed.version}. Load ${report.loadMillis} ms, test generation " +
-                    "${report.generateMillis} ms (${report.generation.status.name.lowercase()}). Not used for commands until it passes evaluation."
+                    "${report.generateMillis} ms (${report.generation.status.name.lowercase()}). " +
+                    (report.installed.adoptionProblem?.let { "Not used for commands: $it." } ?: "Adopted: switch it on below to use it for commands.")
             } catch (error: Exception) {
                 error.message ?: "Could not import the micro-model."
             } finally {
@@ -278,13 +287,17 @@ class MainActivity : ComponentActivity() {
         val toolBindings = phoneInfoTools.bindings() + PhoneControlTools(applicationContext, toolCatalog).bindings()
         val callableTools = toolCatalog.only(toolBindings.map { it.spec.modelName }.toSet())
         // Micro-models are trained against the full exported tool list, so they must carry this exact hash (spec §3.1).
+        callableToolRegistry = callableTools
         microModelStore = MicroModelStore(applicationContext, ToolSchemaExporter().toolsHash(toolCatalog))
-        microModelStatus = describeMicroModels()
+        microModels = microModelStore.installed()
+        microModelStatus = if (microModels.isEmpty()) "No micro-model imported." else ""
+        reloadSpecialists()
         centralTaskEntry = CentralTaskEntry(
             repository = com.jarvis.app.data.RoomTaskRepository(taskDao),
             journal = com.jarvis.app.data.RoomExecutionJournal(taskDao),
             conversation = conversationOrchestrator,
             toolRouter = TurnRouter(listOf(RuleRouter(callableTools))),
+            specialistRouter = { microRouter },
             toolBindings = toolBindings,
             isDeviceLocked = phoneInfoTools::isDeviceLocked
         )
@@ -383,7 +396,7 @@ class MainActivity : ComponentActivity() {
     private fun handleWake(request: WakeWordCoordinator.WakeRequest) {
         if (conversationMode || voiceStarting || voiceListening || taskEntryBusy || (modelReady && modelBusy)) return
         // Phone-tool commands ("Hey JARVIS, battery kitni hai") are answered from Android and need no model.
-        if (!modelReady && request.command.isNotBlank() && centralTaskEntry.routesToTool(request.command)) {
+        if (!modelReady && request.command.isNotBlank() && (centralTaskEntry.routesToTool(request.command) || microRouter != null)) {
             askJarvis(request.command, speakReply = true)
             return
         }
@@ -409,10 +422,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun describeMicroModels(): String {
-        val installed = microModelStore.installed()
-        if (installed.isEmpty()) return "No micro-model imported."
-        return installed.joinToString("\n") { "${it.name} ${it.version} · ${it.bytes / 1024} KiB${if (it.quantized) " · int8" else ""} · SHA-256 ${it.sha256.take(16)}…" }
+    private fun describeMicroModel(model: MicroModelStore.Installed): String =
+        "${model.name} ${model.version} · ${model.bytes / 1024} KiB${if (model.quantized) " · int8" else ""} · SHA-256 ${model.sha256.take(16)}… · " +
+            (model.adoptionProblem?.let { "not used for commands: $it" } ?: if (model.enabled) "used for commands" else "adopted, switched off")
+
+    /** Rebuilds the micro-model stage from switched-on, adopted models (off the main thread). */
+    private fun reloadSpecialists() {
+        lifecycleScope.launch {
+            val specialists = try {
+                withContext(Dispatchers.IO) { microModelStore.loadSpecialists() }
+            } catch (error: Exception) {
+                microModelStatus = "Could not load micro-models: ${error.message}"
+                emptyList()
+            }
+            microRouter = if (specialists.isEmpty()) null else MicroRouter(specialists, callableToolRegistry, onEvent = { event ->
+                // Numbers, codes and model names only; never the user's words or the model's output.
+                Log.i(LiteRtLocalConversationRuntime.PERF_TAG, "event=micro_route model=${event.model} status=${event.status} outcome=${event.outcome} ms=${event.millis}")
+            })
+            microModels = microModelStore.installed()
+        }
+    }
+
+    private fun switchMicroModel(name: String, enabled: Boolean) {
+        try {
+            microModelStore.setEnabled(name, enabled)
+            microModelStatus = if (enabled) "$name now handles phone commands the rules miss." else "$name switched off; rules only."
+        } catch (error: IllegalArgumentException) {
+            microModelStatus = error.message ?: "Could not change $name."
+        }
+        reloadSpecialists()
     }
 
     private fun hasWakeWordPermissions(): Boolean = requiredWakeWordPermissions().all {
@@ -526,8 +564,31 @@ class MainActivity : ComponentActivity() {
     private fun askJarvis(message: String, speakReply: Boolean = false) {
         val question = message.trim()
         if (question.isBlank()) return
+        val ruleTurn = centralTaskEntry.routesToTool(question)
+        if (!ruleTurn && microRouter != null) {
+            // Ask the adopted micro-models before deciding the turn needs the conversation model; the result is
+            // cached, so the turn itself does not run them again.
+            if (taskEntryBusy) {
+                modelStatus = "JARVIS is still completing the previous task."
+                return
+            }
+            taskEntryBusy = true
+            lifecycleScope.launch {
+                val claimed = try {
+                    centralTaskEntry.routesToToolIncludingSpecialists(question)
+                } catch (error: Exception) {
+                    false
+                }
+                taskEntryBusy = false
+                beginTurn(question, speakReply, claimed)
+            }
+            return
+        }
+        beginTurn(question, speakReply, ruleTurn)
+    }
+
+    private fun beginTurn(question: String, speakReply: Boolean, toolTurn: Boolean) {
         // Phone tools answer without the conversation model, so they work before a model is loaded.
-        val toolTurn = centralTaskEntry.routesToTool(question)
         if (!toolTurn && !modelReady) {
             modelStatus = "Load a local .litertlm model before starting a conversation."
             conversationMode = false
@@ -720,8 +781,17 @@ class MainActivity : ComponentActivity() {
                 Button(onClick = { microModelPicker.launch(arrayOf("*/*")) }, enabled = !microModelBusy) {
                     Text("Import .jmm micro-model")
                 }
-                Text(microModelStatus, style = MaterialTheme.typography.bodySmall)
-                Text("Small models you train yourself for phone commands. They are checked against JARVIS's current tool list and timed on this phone; built-in rules keep answering until a model passes evaluation.", style = MaterialTheme.typography.bodySmall)
+                if (microModelStatus.isNotBlank()) Text(microModelStatus, style = MaterialTheme.typography.bodySmall)
+                microModels.forEach { model ->
+                    Text(describeMicroModel(model), style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        onClick = { switchMicroModel(model.name, !model.enabled) },
+                        enabled = !microModelBusy && (model.enabled || model.adoptionProblem == null)
+                    ) {
+                        Text(if (model.enabled) "Stop using ${model.name} for commands" else "Use ${model.name} for commands")
+                    }
+                }
+                Text("Small models you train yourself for phone commands. Built-in rules always answer first; a model is tried only for phrasings the rules miss, only after it passed evaluation on your own held-out set (training/adopt.py) and only when you switch it on.", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { setGpuEnabled(!useGpu) }, enabled = !modelBusy && !taskEntryBusy && !conversationMode) {
                     Text(if (useGpu) "Inference: GPU (tap to use CPU)" else "Inference: CPU (tap to try GPU)")
                 }

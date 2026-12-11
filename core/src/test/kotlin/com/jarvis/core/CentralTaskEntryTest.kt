@@ -313,6 +313,63 @@ class CentralTaskEntryTest {
         )
     }
 
+    // --- P6: adopted micro-model stage ----------------------------------------------------------------------------
+
+    private fun confident(text: String) = com.jarvis.core.micro.MicroGeneration(text, com.jarvis.core.micro.MicroGeneration.Status.COMPLETE, 0.99, 0.9, text.length)
+
+    private fun specialistEntry(conversation: ConversationOrchestrator, generate: (String) -> com.jarvis.core.micro.MicroGeneration): Pair<CentralTaskEntry, InMemoryTaskRepository> {
+        val repository = InMemoryTaskRepository()
+        val binding = batteryBinding("64")
+        val callable = JarvisToolCatalog.v1().only(setOf(binding.spec.modelName))
+        val micro = com.jarvis.core.micro.MicroRouter(
+            listOf(com.jarvis.core.micro.MicroSpecialist("phone-info", com.jarvis.core.tools.ToolDomain.PHONE_INFO, generate)), callable
+        )
+        val entry = CentralTaskEntry(
+            repository = repository,
+            journal = InMemoryExecutionJournal(repository),
+            conversation = conversation,
+            now = { Instant.EPOCH },
+            newId = sequenceIds(),
+            toolRouter = TurnRouter(listOf(RuleRouter(callable))),
+            toolBindings = listOf(binding),
+            specialistRouter = { micro },
+            specialistDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        )
+        return entry to repository
+    }
+
+    @Test
+    fun `adopted specialist handles a phrasing the rules miss, with one inference for preview and turn`() {
+        var calls = 0
+        val (entry, _) = specialistEntry(failingConversation()) { calls++; confident("""{"tool":"get_battery","args":{}}""") }
+        val phrase = "phone ka juice kitna bacha"
+        assertEquals(false, entry.routesToTool(phrase), "rules-only check must not run the model")
+        assertEquals(0, calls)
+        assertTrue(runSuspend { entry.routesToToolIncludingSpecialists(phrase) })
+        val result = assertIs<CentralTaskEntryResult.Completed>(runSuspend { entry.submit(phrase) })
+        assertEquals("get_battery", result.toolName)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun `rules take precedence over specialists`() {
+        var calls = 0
+        val (entry, _) = specialistEntry(failingConversation()) { calls++; confident("""{"route":"qwen"}""") }
+        assertEquals("get_battery", assertIs<CentralTaskEntryResult.Completed>(runSuspend { entry.submit("battery kitni hai") }).toolName)
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun `unconfident or other-domain specialist output goes to conversation`() {
+        val outputs = ArrayDeque(listOf(
+            com.jarvis.core.micro.MicroGeneration("""{"tool":"get_battery","args":{}}""", com.jarvis.core.micro.MicroGeneration.Status.COMPLETE, 0.6, 0.5, 5),
+            confident("""{"tool":"open_app","args":{"app":"youtube"}}"""),
+        ))
+        val (entry, _) = specialistEntry(conversation("Here is an answer.")) { outputs.removeFirst() }
+        assertEquals(null, assertIs<CentralTaskEntryResult.Completed>(runSuspend { entry.submit("tell me something nice") }).toolName)
+        assertEquals(null, assertIs<CentralTaskEntryResult.Completed>(runSuspend { entry.submit("something else entirely") }).toolName)
+    }
+
     private fun controlEntry(
         repository: InMemoryTaskRepository,
         journal: InMemoryExecutionJournal,

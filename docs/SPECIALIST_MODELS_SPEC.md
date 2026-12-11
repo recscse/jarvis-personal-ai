@@ -1,6 +1,6 @@
 # Specialist micro-models, phone tools and routing — build specification
 
-Status: **Specification (approved direction). P1 (tool contract), P2 (phone-info tools + rule router), P3 (phone-control tools, clarify flow, app-name resolver) P4 (micro-model runtime, `.jmm` loader/importer, golden test) and P5 (training pipeline in `training/`) implemented in source 2026-12-11; P2–P4 not yet device-verified; no model trained by the owner yet (P6); later phases not yet implemented.** Decision D-010 records the owner's direction. Nothing in this document is built until the engineering log says so.
+Status: **Specification (approved direction). P1 (tool contract), P2 (phone-info tools + rule router), P3 (phone-control tools, clarify flow, app-name resolver) P4 (micro-model runtime, `.jmm` loader/importer, golden test) P5 (training pipeline in `training/`) and the P6 adoption gate + micro-model routing stage implemented in source 2026-12-11; P2–P4 and P6 not yet device-verified; no model trained and adopted by the owner yet (the owner's part of P6); later phases not yet implemented.** Decision D-010 records the owner's direction. Nothing in this document is built until the engineering log says so.
 
 Audience: the owner and any coding assistant implementing JARVIS. Read `AGENTS.md`, `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` first. This spec extends the existing control layer (`CapabilityManifest`, `ActionExecutionPipeline`, `TaskOrchestrator`, `RoomExecutionJournal`); it does not replace it.
 
@@ -220,6 +220,19 @@ Stages, in order (first non-null wins):
 3. **Default:** `Conversation` (Qwen).
 
 Then for `Specialist(domain)` the matching micro-model generates a tool call; if no micro-model is installed, RuleRouter's argument extraction is used; if that fails, `Conversation`.
+
+*As implemented (P6):*
+- There is no MicroRouter classifier yet.
+- After RuleRouter returns nothing, `MicroRouter` asks each adopted, switched-on specialist in turn (phone-info, then phone-control).
+- A proposal is used only if:
+  - generation completed;
+  - mean and minimum token probability pass `MicroModelSettings`;
+  - `ToolCallParser` accepts it against the tools callable on the device;
+  - the tool is in that specialist's domain.
+- Inference never runs on the UI thread: `CentralTaskEntry.routesToTool` stays rules-only, and `routesToToolIncludingSpecialists` / `submit` run the stage on a background dispatcher, caching the last decision so preview + turn cost one inference.
+- Adoption:
+  - `training/adopt.py` writes an `adoption` header record only for a file whose exact SHA-256 was scored ADOPT on a held-out set of 300+ cases (100+ not-mine, 30+ per language).
+  - The app re-checks the record against `AdoptionThresholds`, verifies the file's SHA-256 on every load, and requires the owner's per-model switch, which starts off after every import.
 
 Confidence thresholds are configuration (`RoutingSettings`, D-005): `minSpecialistConfidence` (default 0.85), `minToolCallConfidence` (default 0.80), `maxInputChars` for micro-models (default 160 — longer inputs go to Qwen).
 

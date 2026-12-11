@@ -87,3 +87,14 @@ def read(path):
             t = (q.view(rows, -1) * scale[:, None]).reshape(-1)
         tensors[e["name"]] = t.reshape(e["shape"]).clone()
     return header, tensors
+
+
+def rewrite_header(src, dst, update):
+    """Copies a .jmm file with header = update(header). Tensor data and offsets are unchanged."""
+    blob = Path(src).read_bytes()
+    if blob[:4] != MAGIC:
+        raise ValueError("not a .jmm file")
+    (length,) = struct.unpack("<I", blob[4:8])
+    header = update(json.loads(blob[8:8 + length].decode("utf-8")))
+    header_bytes = json.dumps(header, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    Path(dst).write_bytes(MAGIC + struct.pack("<I", len(header_bytes)) + header_bytes + blob[8 + length:])
