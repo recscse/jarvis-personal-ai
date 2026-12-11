@@ -10,3 +10,13 @@ dependencies {
 }
 
 tasks.test { useJUnitPlatform() }
+
+// Writes the single tool list used by training, evaluation and model prompts (docs/SPECIALIST_MODELS_SPEC.md §3.1).
+// The committed golden copy in src/test/resources/tool-schema is checked by ToolSchemaExporterTest.
+tasks.register<JavaExec>("exportToolSchema") {
+    group = "jarvis"
+    description = "Exports the JARVIS tool schema to build/tool-schema/jarvis-tools-v1.json"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.jarvis.core.tools.ToolSchemaExportMain")
+    args(layout.buildDirectory.file("tool-schema/jarvis-tools-v1.json").get().asFile.path)
+}

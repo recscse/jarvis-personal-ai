@@ -1,6 +1,6 @@
 # Specialist micro-models, phone tools and routing — build specification
 
-Status: **Specification (approved direction, not yet implemented).** Decision D-010 records the owner's direction. Nothing in this document is built until the engineering log says so.
+Status: **Specification (approved direction). P1 (tool contract) implemented 2026-12-11; later phases not yet implemented.** Decision D-010 records the owner's direction. Nothing in this document is built until the engineering log says so.
 
 Audience: the owner and any coding assistant implementing JARVIS. Read `AGENTS.md`, `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` first. This spec extends the existing control layer (`CapabilityManifest`, `ActionExecutionPipeline`, `TaskOrchestrator`, `RoomExecutionJournal`); it does not replace it.
 
@@ -152,11 +152,11 @@ One line of compact JSON, max 256 characters:
 {"tool":"set_alarm","args":{"time":"06:00","label":"gym"}}
 {"tool":"get_battery","args":{}}
 {"route":"qwen"}
-{"clarify":"time"}
+{"tool":"set_alarm","clarify":"time"}
 ```
 
 - `route: qwen` — the specialist recognises this is not its job.
-- `clarify: <arg>` — the right tool, but a required argument is missing ("set an alarm" → JARVIS asks "For what time?").
+- `clarify: <arg>` together with `tool` — the right tool, but a required argument is missing ("set an alarm" → JARVIS asks "For what time?"). `args` may be omitted when a tool takes none.
 - Argument values are normalised strings: `TIME_OF_DAY` as `HH:mm` 24-hour, `DURATION_SECONDS` as an integer, `APP_NAME` as spoken (resolved by code, §4.1).
 - `ToolCallParser` (core) rejects: invalid JSON, unknown keys, unknown tool, unknown/missing args, wrong types, out-of-range values, over-length strings. Rejection reasons are counted in logs, never the text.
 

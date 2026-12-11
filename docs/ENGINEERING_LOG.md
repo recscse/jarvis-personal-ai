@@ -405,3 +405,21 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - Updated: `AGENTS.md` (reading list, priority 2 pointer), `docs/ARCHITECTURE.md`, `docs/MODEL_TRAINING.md`, `docs/IMPLEMENTATION_PLAN.md`.
 - Verification: documentation only; no code changed. `git diff --check` clean.
 - Next: spec phase P1 (tool contract, parser, schema export) on a focused branch.
+
+## 2026-12-11 — Spec phase P1: tool contract, strict parser, schema export, reply composer
+
+- Selected task: `docs/SPECIALIST_MODELS_SPEC.md` phase P1 (owner request). Branch `feat/tool-contract-p1`, based on `docs/specialist-models-spec`.
+- Acceptance criteria (spec §11 P1): parser rejects every malformed case in a table-driven test; export deterministic and checked against a committed golden file; manifest/spec consistency enforced; a parsed call runs through the existing `ActionExecutionPipeline`.
+- Added in `core/src/main/kotlin/com/jarvis/core/tools/`:
+  - `ToolSpec.kt` — `ArgSpec`, `ArgType`, `ToolDomain`, `LockTier`, `ToolSpec` with invariants (manifest args = declared args, required set matches, consequential ⇒ approval, name formats, `ok`/`requested` template present).
+  - `ToolRegistry.kt` — unique names/IDs, `asCapabilityRegistry()` for the pipeline, `only()` to expose just tools that have executors; `ToolCall` (Invoke / RouteToConversation / Clarify); `toActionProposal()`.
+  - `ToolCallParser.kt` — strict wire-format parser with a dependency-free JSON reader (objects, strings, integers, booleans; no arrays/null/fractions/duplicate keys/deep nesting/trailing text; ASCII digits only), per-type argument normalisation (`6:05` → `06:05`), rejection reason codes for numbers-only logging.
+  - `ToolSchemaExporter.kt` — deterministic export + `tools_hash` (SHA-256 of canonical tools array); excludes replies, permissions and postconditions.
+  - `ReplyComposer.kt` — replies from verified results only; INCONCLUSIVE never uses the success template; PERSONAL tools use the locked template while locked; missing placeholders degrade to safe generic lines.
+  - `JarvisToolCatalog.kt` — v1 declarations (7 phone-info, 5 phone-control tools). Declared ≠ callable: no executors exist yet.
+- `core/build.gradle.kts`: `exportToolSchema` task → `core/build/tool-schema/jarvis-tools-v1.json`; golden copy committed in `core/src/test/resources/tool-schema/` (tools_hash `1c9fbce0…bd0d`).
+- Spec correction: clarify now carries the tool (`{"tool":"set_alarm","clarify":"time"}`); a bare `{"clarify":…}` could not say which tool needed the argument.
+- Tests: 26 new (parser 9, spec/catalogue 6, exporter 4, composer + pipeline integration 7).
+- Commands (JDK 21.0.13, Gradle wrapper 8.14.3): `./gradlew --no-daemon :core:exportToolSchema :core:test :app:assembleDebug`.
+- Results: VERIFIED locally — 114 core tests pass (88 existing + 26 new), 0 failures; app debug APK still builds. Nothing is wired into the app yet, so there is no device-visible change.
+- Next: P2 — Batch A phone-info executors/verifiers in `app`, `RuleRouter`, routing inside `CentralTaskEntry`.
