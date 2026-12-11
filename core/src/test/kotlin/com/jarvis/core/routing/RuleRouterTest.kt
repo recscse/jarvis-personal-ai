@@ -92,8 +92,8 @@ class RuleRouterTest {
             "kal ke liye ek short plan banao",
             "what is cloud storage",
             "why is my battery draining so fast",
-            "set an alarm for 6",
-            "open whatsapp",
+            "open a bank account at the nearest branch",
+            "turn the music up",
             "jarvis",
             "",
             "मुझे आज के लिए तीन काम सुझाओ"

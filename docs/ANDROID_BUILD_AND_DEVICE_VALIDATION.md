@@ -67,6 +67,20 @@ Works without a model loaded. Type or say each phrase; the reply must carry the 
 - [ ] "how does a battery work" and "what time is it in London" still go to the conversation model.
 - [ ] Reply latency from tap to text under 1 second.
 
+## Phone-control tools checklist (spec phase P3, added 2026-12-11, not yet device-verified)
+
+Works without a model loaded. Record what the Vivo clock/camera/settings apps actually do.
+
+- [ ] "set an alarm for 6 am" / "kal subah 6 baje ka alarm laga do" / "सुबह 5 बजे का अलार्म लगा दो" → alarm appears in the Clock app; reply "Alarm set for …" when it is the next alarm, otherwise "I've asked the clock app…". Does the Vivo clock honour `EXTRA_SKIP_UI` or open its own screen?
+- [ ] "alarm lagao" → "For what time?" → "6 baje" sets it; "rehne do" cancels; an unrelated question in between cancels.
+- [ ] "set a timer for 5 minutes" / "5 minute ka timer laga do" / "aadha ghanta ka timer" → timer runs; reply says "I've asked the clock app…" (no read-back exists).
+- [ ] "turn on the torch" / "torch jalao" / "flashlight band karo" → torch changes; reply "Torch is on/off" (read back). With the camera open → "in use by the camera".
+- [ ] "open WhatsApp" / "youtube kholo" / "व्हाट्सएप खोलो" → app opens; reply "Opening …" labelled as not independently confirmed.
+- [ ] "open you" with YouTube and YouTube Music installed → "Which one: YouTube or YouTube Music?" → "YouTube Music" opens it.
+- [ ] "open door" → "I couldn't find an app called door." and nothing launches.
+- [ ] "open wifi settings" / "bluetooth settings kholo" → correct settings page.
+- [ ] After a launched app or settings page takes the screen, JARVIS stops listening (activity stops) and nothing is replayed when you return.
+
 ## Device test record
 
 Record the handset's exact Android/Funtouch OS build, model file and SHA-256, runtime/library version, backend, test steps, raw measurements and observed failures. Do not infer GPU/NPU support from chipset specifications. Do not treat the 4,096-token heuristic as the model's actual context limit.

@@ -1,6 +1,6 @@
 # Specialist micro-models, phone tools and routing — build specification
 
-Status: **Specification (approved direction). P1 (tool contract) and P2 (phone-info tools + rule router) implemented in source 2026-12-11; P2 not yet device-verified; later phases not yet implemented.** Decision D-010 records the owner's direction. Nothing in this document is built until the engineering log says so.
+Status: **Specification (approved direction). P1 (tool contract), P2 (phone-info tools + rule router) and P3 (phone-control tools, clarify flow, app-name resolver) implemented in source 2026-12-11; P2/P3 not yet device-verified; later phases not yet implemented.** Decision D-010 records the owner's direction. Nothing in this document is built until the engineering log says so.
 
 Audience: the owner and any coding assistant implementing JARVIS. Read `AGENTS.md`, `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` first. This spec extends the existing control layer (`CapabilityManifest`, `ActionExecutionPipeline`, `TaskOrchestrator`, `RoomExecutionJournal`); it does not replace it.
 

@@ -38,7 +38,12 @@ class ReplyComposer(
             }
             succeeded && verification.status == VerificationStatus.INCONCLUSIVE ->
                 templates[ToolSpec.REQUESTED]?.let { fill(it, execution.output) } ?: requestedFallback
-            else -> failureReply
+            // A failed tool may name a specific explanation, e.g. "not_found" → "I couldn't find an app called X."
+            else -> execution.output[REPLY_KEY]
+                ?.takeIf { it in templates && it !in SUCCESS_KEYS && !it.startsWith("clarify_") }
+                ?.let { templates[it] }
+                ?.let { fill(it, execution.output) }
+                ?: failureReply
         }
     }
 
@@ -60,5 +65,6 @@ class ReplyComposer(
         const val REPLY_KEY = "reply_key"
         private val PLACEHOLDER = Regex("\\{([a-z][a-z0-9_]*)\\}")
         private val RESTRICTED_WHEN_LOCKED = setOf(LockTier.PERSONAL, LockTier.SECRET)
+        private val SUCCESS_KEYS = setOf(ToolSpec.OK, ToolSpec.REQUESTED, ToolSpec.LOCKED)
     }
 }
