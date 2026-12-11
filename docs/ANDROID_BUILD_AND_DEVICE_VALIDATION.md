@@ -37,6 +37,21 @@ The Android build compiles the real declared Android dependencies, including Lit
 - [ ] A compatible user-selected `.litertlm` model initializes and generates a response without network access.
 - [ ] Record first-load time, time-to-first-token, generation speed, peak memory, battery and thermal behaviour for at least two candidate models/backends before selecting a default.
 
+## Wake-word device checklist (feature added 2026-12-11, not yet device-verified)
+
+Capture with `adb logcat -s JarvisWake:I JarvisVoice:I` (counts and codes only; transcripts are never logged).
+
+- [ ] Turning "Listen for Hey JARVIS" on asks for microphone and notification permission; a persistent "Listening for Hey JARVIS" notification appears with a Stop action.
+- [ ] With the app open and idle: "Hey JARVIS" starts hands-free conversation; "Hey JARVIS, <question>" answers the question aloud. Wake listening shows "Paused" while JARVIS listens/speaks and resumes about 1 s after it finishes.
+- [ ] Push-to-talk while wake listening is active starts without a "recogniser busy" error.
+- [ ] App in background, phone unlocked: without overlay access a "tap to talk" notification appears; with "display over other apps" granted the app opens and answers.
+- [ ] Phone locked: only the notification appears; the conversation screen never opens over the lock screen.
+- [ ] False wakes: 10 minutes of normal speech/TV without the name; count wakes. Saying the name mid-sentence must not wake.
+- [ ] Wake phrases in English, Hindi ("सुनो जार्विस") and Hinglish ("suno jarvis"), quiet and noisy rooms; record hit rate out of 10 each.
+- [ ] Notification Stop turns the setting off; revoking microphone permission stops the service with a visible reason.
+- [ ] Screen off for 30 minutes: does Vivo battery management keep the service alive? Record battery % per hour with wake listening on vs off.
+- [ ] Note whether the recogniser plays a start sound on every session.
+
 ## Phone-information tools checklist (spec phase P2, added 2026-12-11, not yet device-verified)
 
 Works without a model loaded. Type or say each phrase; the reply must carry the label "Phone information · read from Android and verified" and be spoken for voice turns.
@@ -82,6 +97,6 @@ Fixed prompt set (no personal data): "Hello, who are you?"; "Explain in two sent
 ## Explicitly out of scope for this gate
 
 - No model download or paid/cloud inference.
-- No wake-word/background microphone service.
+- No claim that the wake-word service works on the phone until the wake-word checklist above is recorded.
 - No phone actions, messaging, calendar writes or autonomous tool execution.
 - No claim that a passing CI build proves device performance or semantic answer quality.

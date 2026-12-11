@@ -215,7 +215,8 @@ Next: expand a held-out, human-reviewed evaluation corpus; add entity/temporal/p
 - [ ] Streaming partial transcripts and natural end-of-turn detection.
 - [ ] Production conversational model connected to the central task orchestrator.
 - [ ] Multi-turn contextual dialogue, clarification and task continuation.
-- [ ] Wake-word activation and foreground-service/background audio design.
+- [x] Wake-word activation in a visible microphone foreground service (source-implemented 2026-12-11; opt-in; on-device speech-recogniser loop; see D-008, pending D-009).
+- [ ] Wake-word device verification and battery measurement on the target phone (checklist in `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md`).
 
 ## Acceptance boundary
 

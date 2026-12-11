@@ -54,6 +54,17 @@ Format: ID, date, status, decision, reason, consequences.
 
 - **Decision:** "JARVIS" is acceptable for this personal project. Choose a distinct name before any public app-store release.
 
+## D-009 — Low-power wake-word engine (2026-12-11) — **Pending owner decision**
+
+- **Context:** The first wake word (2026-12-11) loops the on-device Android speech recogniser. It needs no new files, but continuous full speech recognition costs more battery than a dedicated keyword-spotting model.
+- **Question:** May JARVIS bundle or import a small on-device wake-word model, and which one?
+- **Options proposed:**
+  - A. Keep the speech-recogniser loop; measure battery first and decide afterwards.
+  - B. openWakeWord-style model (Apache-2.0 code; check each model file's licence) trained on a synthetic "Hey JARVIS" phrase, imported by the owner like the `.litertlm` model.
+  - C. A commercial engine (for example Porcupine): needs an account/access key and accepts its terms; not local-first in licensing.
+- **Recommendation:** A now, then B if measured drain is too high. Any model stays on-device; no audio is stored.
+- **Blocked until decided:** adding any wake-word model file or new wake-word dependency.
+
 ## D-010 — Owner-trained specialist micro-models for phone control and phone information (2026-12-11) — Decided
 
 - **Decision:** In addition to the fine-tuned Qwen brain (D-002), JARVIS gets small models the owner trains from scratch (microGPT/nanoGPT style, ~1 M parameters, pure Kotlin inference): one turns phone commands into tool calls, one turns questions about the phone into info queries. A rule-based router ships first; Qwen remains responsible for conversation, documents, reasoning and fallback.
