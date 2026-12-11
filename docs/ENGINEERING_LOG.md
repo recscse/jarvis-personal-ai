@@ -477,3 +477,11 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - Results: VERIFIED locally — 143 core tests pass, 0 failures; debug APK builds; lint 0 errors, no warnings in new files.
 - NOT VERIFIED: everything on the phone (no device attached) — P3 checklist in `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md`; in particular whether the Vivo clock app honours skip-UI alarms/timers.
 - Next: device validation of P2/P3; then P4 — pure-Kotlin micro-model runtime with golden-logits test (needs no training data yet). P5 training scripts wait on D-011.
+
+## 2026-12-11 — Merge conflicts with main after the wake-word merge (PR #6)
+
+- Cause: `main` gained the wake-word feature (PR #6) while the spec, P1, P2 and P3 branches were open; all of them touched `docs/DECISIONS.md` and `docs/ENGINEERING_LOG.md`, and P2/P3 also touched `MainActivity.kt`, `AndroidManifest.xml` and the device checklist.
+- Resolution (merge commits, no force-push, chained spec → P1 → P2 → P3): kept both sides everywhere — D-009 before D-010/D-011, entries in date order, wake-word permissions plus tool permissions, wake-word UI plus the tool description text, both device checklists.
+- One behaviour adaptation: `handleWake` previously refused every wake command without a loaded model; a wake command that routes to a phone tool ("Hey JARVIS, battery kitni hai") is now answered without the model, like a typed or tapped tool turn.
+- Results: VERIFIED locally on the merged P2 — 140 core tests (129 + 11 wake), debug APK, lint 0 errors; merged P3 — 154 core tests, debug APK, lint 0 errors.
+- NOT VERIFIED: wake word + tools together on the phone.
