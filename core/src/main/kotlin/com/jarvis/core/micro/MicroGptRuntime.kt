@@ -117,11 +117,24 @@ class MicroGptRuntime(private val model: JmmFile) {
 
     fun newSession(): Session = Session()
 
+    /** Code point of each character token, or -1 for special tokens. */
+    private val tokenCodePoints = IntArray(vocabSize) { if (model.vocab.isCharacter(it)) model.vocab.entries[it].codePointAt(0) else -1 }
+
     /**
      * Greedy generation for `<bos>{input}<sep>` until `<eos>` (spec §6.1). [input] should already be normalised by the
      * router. [isCancelled] is checked between tokens.
+     *
+     * With a [grammar] (constrained decoding, spec §6.2) each step picks the most likely token the grammar allows, so the
+     * output is always a complete, schema-valid tool call or the generation stops. Confidence still uses the probability
+     * of the chosen token under the model's full distribution: if the model wanted something the grammar forbids, the
+     * chosen token's probability is low and the turn falls back to the conversation model.
      */
-    fun generate(input: String, settings: MicroModelSettings = MicroModelSettings(), isCancelled: () -> Boolean = { false }): MicroGeneration {
+    fun generate(
+        input: String,
+        settings: MicroModelSettings = MicroModelSettings(),
+        grammar: ToolCallGrammar? = null,
+        isCancelled: () -> Boolean = { false },
+    ): MicroGeneration {
         val encoded = vocab.encode(input)
         if (encoded.isEmpty() || encoded.size > settings.maxInputChars) return MicroGeneration("", MicroGeneration.Status.INPUT_REJECTED, 0.0, 0.0, 0)
         if (encoded.size + 2 >= arch.blockSize) return MicroGeneration("", MicroGeneration.Status.CONTEXT_FULL, 0.0, 0.0, 0)
@@ -130,19 +143,23 @@ class MicroGptRuntime(private val model: JmmFile) {
         for (token in encoded) logits = session.step(token)
         logits = session.step(vocab.sep)
 
+        var cursor = grammar?.start()
         val output = StringBuilder()
         var probabilitySum = 0.0
         var minProbability = 1.0
         var generated = 0
         while (true) {
             if (isCancelled()) return MicroGeneration(output.toString(), MicroGeneration.Status.CANCELLED, mean(probabilitySum, generated), minProbability, generated)
-            val (token, probability) = argmaxWithProbability(logits)
+            val (token, probability) = if (cursor == null) argmaxWithProbability(logits)
+            else constrainedChoice(logits, cursor)
+                ?: return MicroGeneration(output.toString(), MicroGeneration.Status.INVALID_TOKEN, mean(probabilitySum, generated), minProbability, generated)
             generated++
             probabilitySum += probability
             if (probability < minProbability) minProbability = probability
             if (token == vocab.eos) return MicroGeneration(output.toString(), MicroGeneration.Status.COMPLETE, mean(probabilitySum, generated), minProbability, generated)
             if (!vocab.isCharacter(token)) return MicroGeneration(output.toString(), MicroGeneration.Status.INVALID_TOKEN, mean(probabilitySum, generated), minProbability, generated)
             output.append(vocab.entries[token])
+            cursor = cursor?.advance(tokenCodePoints[token])
             if (output.codePointCount(0, output.length) >= settings.maxOutputChars) {
                 return MicroGeneration(output.toString(), MicroGeneration.Status.MAX_LENGTH, mean(probabilitySum, generated), minProbability, generated)
             }
@@ -152,6 +169,21 @@ class MicroGptRuntime(private val model: JmmFile) {
     }
 
     private fun mean(sum: Double, count: Int) = if (count == 0) 0.0 else sum / count
+
+    /** Most likely token the grammar allows, with its probability under the full softmax; null if nothing is allowed. */
+    private fun constrainedChoice(logits: FloatArray, cursor: ToolCallGrammar.Cursor): Pair<Int, Double>? {
+        var best = -1
+        for (i in logits.indices) {
+            val allowed = if (i == vocab.eos) cursor.canFinish else tokenCodePoints[i] >= 0 && cursor.allows(tokenCodePoints[i])
+            if (allowed && (best < 0 || logits[i] > logits[best])) best = i
+        }
+        if (best < 0) return null
+        var max = logits[0]
+        for (value in logits) if (value > max) max = value
+        var sum = 0.0
+        for (value in logits) sum += exp((value - max).toDouble())
+        return best to exp((logits[best] - max).toDouble()) / sum
+    }
 
     private fun argmaxWithProbability(logits: FloatArray): Pair<Int, Double> {
         var best = 0

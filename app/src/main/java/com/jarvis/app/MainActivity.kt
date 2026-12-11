@@ -430,7 +430,7 @@ class MainActivity : ComponentActivity() {
     private fun reloadSpecialists() {
         lifecycleScope.launch {
             val specialists = try {
-                withContext(Dispatchers.IO) { microModelStore.loadSpecialists() }
+                withContext(Dispatchers.IO) { microModelStore.loadSpecialists(callableToolRegistry) }
             } catch (error: Exception) {
                 microModelStatus = "Could not load micro-models: ${error.message}"
                 emptyList()

@@ -10,6 +10,7 @@ import com.jarvis.core.micro.MicroGeneration
 import com.jarvis.core.micro.MicroGptRuntime
 import com.jarvis.core.micro.MicroModelSettings
 import com.jarvis.core.micro.MicroSpecialist
+import com.jarvis.core.tools.ToolRegistry
 import java.io.File
 import java.security.MessageDigest
 
@@ -72,9 +73,10 @@ class MicroModelStore(
 
     /**
      * Loads every switched-on model whose file is unchanged since import and still passes the adoption re-check.
-     * Anything else is switched off. Call off the main thread.
+     * Anything else is switched off. Each specialist is constrained to [callable] tools of its domain. Call off the main
+     * thread.
      */
-    fun loadSpecialists(): List<MicroSpecialist> = installed().filter { it.enabled }.mapNotNull { model ->
+    fun loadSpecialists(callable: ToolRegistry): List<MicroSpecialist> = installed().filter { it.enabled }.mapNotNull { model ->
         val bytes = File(directory, "${model.name}.jmm").readBytes()
         val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
         val file = runCatching { JmmReader.read(bytes, toolsHash, settings.maxFileBytes) }.getOrNull()
@@ -88,7 +90,7 @@ class MicroModelStore(
             preferences.edit().putBoolean("${model.name}.enabled", false).putString("${model.name}.adoption_problem", problem ?: "unknown specialist").apply()
             null
         } else {
-            MicroSpecialist.of(file, domain, settings)
+            MicroSpecialist.of(file, domain, settings, callable)
         }
     }
 

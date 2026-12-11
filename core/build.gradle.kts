@@ -34,6 +34,7 @@ tasks.register<JavaExec>("writeBenchmarkMicroModel") {
 // Training workflow helpers (training/README.md). They run the app's own runtime, parser and rule router on local files.
 //   ./gradlew :core:microPredict -Pmode=rules -Pcases=cases.jsonl -Ppredictions=rules.jsonl
 //   ./gradlew :core:microPredict -Pmode=micro -Pcases=cases.jsonl -Ppredictions=micro.jsonl -Pmodel=phone-info.jmm
+//     (add -Pconstrained=false to decode without the tool-call grammar, for comparison)
 //   ./gradlew :core:verifyMicroModel -Pmodel=phone-info.jmm -Pfixture=phone-info.golden.json
 // Relative paths are resolved against the repository root.
 fun cliValue(name: String): String? = providers.gradleProperty(name).orNull
@@ -50,6 +51,7 @@ tasks.register<JavaExec>("microPredict") {
         prop("predictions") ?: "missing-predictions.jsonl",
         prop("model"),
         cliValue("now")?.let { "now=$it" },
+        cliValue("constrained")?.let { "constrained=$it" },
     ))
 }
 

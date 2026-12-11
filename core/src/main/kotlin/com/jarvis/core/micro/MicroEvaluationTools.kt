@@ -20,14 +20,15 @@ import kotlin.system.exitProcess
  */
 object MicroPredictMain {
     /**
-     * `rules|micro <cases.jsonl> <predictions.jsonl> [model.jmm] [now=HH:mm]`.
+     * `rules|micro <cases.jsonl> <predictions.jsonl> [model.jmm] [now=HH:mm] [constrained=false]`.
+     * Micro mode decodes with the grammar of the model's own domain (spec §6.2) unless `constrained=false`.
      * Each case line is `{"id": "...", "input": "..."}` (other fields ignored). Each prediction line is
      * `{"id","output","parse"}` plus `status`, `mean_p`, `min_p`, `model_sha256` for micro-models. `output` is the canonical tool call when
      * the parser accepted it, otherwise the raw text; `parse` is `accepted` or the rejection code.
      */
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size >= 3) { "Usage: MicroPredictMain rules|micro <cases.jsonl> <predictions.jsonl> [model.jmm] [now=HH:mm]" }
+        require(args.size >= 3) { "Usage: MicroPredictMain rules|micro <cases.jsonl> <predictions.jsonl> [model.jmm] [now=HH:mm] [constrained=false]" }
         val mode = args[0]
         val cases = readCases(File(args[1]))
         val output = File(args[2]).apply { parentFile?.mkdirs() }
@@ -46,8 +47,8 @@ object MicroPredictMain {
                 }
             }
             "micro" -> {
-                val modelPath = args.getOrNull(3)?.takeUnless { it.startsWith("now=") } ?: error("micro mode needs a model path")
-                val settings = MicroModelSettings()
+                val modelPath = args.getOrNull(3)?.takeUnless { it.contains('=') } ?: error("micro mode needs a model path")
+                val settings = MicroModelSettings(constrainedDecoding = args.none { it == "constrained=false" })
                 val bytes = File(modelPath).readBytes()
                 // Recorded on every line so training/adopt.py can prove which exact file was evaluated.
                 val sha256 = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
@@ -55,8 +56,11 @@ object MicroPredictMain {
                 println("App adoption check for ${file.name}: ${settings.adoptionProblem(file) ?: "passes (can be switched on in the app)"}")
                 val runtime = MicroGptRuntime(file)
                 val parser = ToolCallParser(catalog)
+                val domain = MicroSpecialist.DOMAINS[file.name]
+                val grammar = if (settings.constrainedDecoding && domain != null) ToolCallGrammar.forTools(catalog, setOf(domain)) else null
+                println("Decoding: ${if (grammar != null) "constrained to $domain tools" else "unconstrained"}")
                 cases.map { (id, input) ->
-                    val generation = runtime.generate(normalizeUtterance(input), settings)
+                    val generation = runtime.generate(normalizeUtterance(input), settings, grammar = grammar)
                     val (text, parse) = when (val parsed = parser.parse(generation.text)) {
                         is ToolCallParseResult.Accepted -> ToolCallJson.canonical(parsed.call) to "accepted"
                         is ToolCallParseResult.Rejected -> generation.text to parsed.reason.name

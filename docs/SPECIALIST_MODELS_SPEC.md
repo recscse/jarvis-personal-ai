@@ -259,6 +259,24 @@ Grow only if the held-out score demands it (try 6 layers / d 192 before anything
 
 After v1 works, constrain generation to valid output: at each step mask characters that cannot continue a valid tool call for the current tool list (a small prefix automaton built from the schema export). This makes malformed JSON impossible and lets the model spend its capacity on choosing the tool and arguments.
 
+Implemented in P7 (`core/micro/ToolCallGrammar.kt`; `MicroGptRuntime.generate(grammar = …)`):
+
+- **Language.** Exactly the canonical text `ToolCallJson.canonical` writes for the specialist's own domain, restricted to the tools that are callable right now:
+  - `{"route":"qwen"}`;
+  - one clarify per required argument;
+  - an invocation with every required argument and any subset of the optional ones, in schema order.
+- **Values.** Each value is typed:
+  - free text: no quote, backslash or control character, no leading or trailing whitespace, at most `maxLength`;
+  - enum values;
+  - `HH:mm` from 00:00 to 23:59;
+  - integers within bounds, with no leading zeros;
+  - `true`/`false`.
+- **No dead ends.** Every prefix the automaton allows can still be completed, so decoding never gets stuck midway.
+- **Decoding.** At each step the runtime takes the most likely token the grammar allows; `<eos>` is allowed only after a complete call. If the vocabulary cannot continue the grammar, generation ends with `INVALID_TOKEN`.
+- **Confidence.** Confidence is still the chosen token's probability under the model's full distribution. If the model wanted something the grammar forbids, its confidence is low and the turn falls back to the conversation model, so masking never makes a bad guess look confident.
+- **Defaults.** On by default (`MicroModelSettings.constrainedDecoding`). `:core:microPredict -Pconstrained=false` decodes without it, for comparison.
+- **Still checked afterwards.** The parser, the callable-tool check, the domain check and the action pipeline still check every output.
+
 ### 6.3 Weights file format (`.jmm` — JARVIS micro-model)
 
 ```
@@ -400,7 +418,7 @@ Each phase is one focused branch and PR, with tests, engineering-log entry and C
 | **P4 Micro runtime** | `MicroGptRuntime`, `.jmm` loader/importer, golden-logits test, perf logging | Kotlin logits match PyTorch fixture ≤ 1e-4; tools-hash mismatch refused; load/generate within targets on device |
 | **P5 Training pipeline** | Generator, templates, `train_micro.py`, `evaluate.py`, export (location per D-011) | Reproducible dataset from seed; eval report with §7.4 metrics per language |
 | **P6 Train + adopt specialists** | Phone-info then phone-control models trained by owner and imported | Meets §7.4 thresholds on the owner's blind held-out set; switch on per specialist; RuleRouter stays as fallback |
-| **P7 Constrained decoding** | Prefix automaton from schema | 0% malformed output on held-out set |
+| **P7 Constrained decoding** | Prefix automaton from schema (`ToolCallGrammar`, §6.2) | 0% malformed output on held-out set (engineering done; owner held-out run pending) |
 | **P8 Qwen tool calling** | Qwen prompt from export; same parser; budgets | Base Qwen measured; fine-tune only after the scoring harness exists |
 
 Do not start P6 before P2–P5 are merged: the models need real tools, a parser and a score to beat.

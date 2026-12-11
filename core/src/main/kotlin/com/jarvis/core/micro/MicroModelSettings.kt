@@ -14,6 +14,8 @@ data class MicroModelSettings(
     val minMeanProbability: Double = 0.80,
     val minTokenProbability: Double = 0.30,
     val adoption: AdoptionThresholds = AdoptionThresholds(),
+    /** Mask each generated character to ones that can continue a valid tool call (spec §6.2, phase P7). */
+    val constrainedDecoding: Boolean = true,
     /** Fixed, non-personal text used to time a test generation after import. Never user input. */
     val probeText: String = "battery kitni hai",
 ) {

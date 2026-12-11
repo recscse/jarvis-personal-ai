@@ -563,3 +563,37 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
   - Micro routing latency on the phone.
   - Everything on the device (P6 checklist).
 - Next (owner): follow `training/README.md` steps 1–7 for phone-info, then phone-control. Next engineering phase after adoption evidence: P7 constrained decoding.
+
+## 2026-12-11 — Spec phase P7: constrained decoding
+
+- Selected task: `docs/SPECIALIST_MODELS_SPEC.md` phase P7 (owner request). Branch `feat/constrained-decoding-p7`, based on `feat/specialist-adoption-p6`.
+- Core:
+  - `micro/ToolCallGrammar.kt` — a prefix automaton over exactly the canonical tool-call texts of the given domains' tools:
+    - the route, clarify and invocation forms;
+    - optional-argument subsets in schema order;
+    - typed values: free text, enum, `HH:mm`, bounded integers without leading zeros, and booleans.
+  - The automaton has no dead ends: every allowed prefix can still be completed.
+  - `MicroGptRuntime.generate(…, grammar)` takes the most likely token the grammar allows. `<eos>` is allowed only after a complete call. If nothing is allowed, generation ends with `INVALID_TOKEN`. Confidence uses the chosen token's probability under the full, unmasked softmax, so masking cannot make a bad guess look confident.
+  - `MicroModelSettings.constrainedDecoding` defaults to true.
+  - `MicroSpecialist.of(…, callable)` limits each specialist to the callable tools of its own domain. `MicroModelStore.loadSpecialists(callable)` and `MainActivity` pass the callable registry.
+  - `:core:microPredict` decodes with the model's domain grammar; `-Pconstrained=false` turns it off for comparison.
+- Bugs found by the random-walk test and fixed before commit, both of which would otherwise have stalled decoding with `INVALID_TOKEN`:
+  - a `0` first digit was allowed for durations, whose minimum is 1;
+  - a space was allowed as the last character a free-text value has room for.
+- Tests (+9 Kotlin):
+  - Every fixture canonical call is accepted. 20 invalid forms are rejected.
+  - The domain filter holds, and only `}` is allowed after an argument-free tool's `args:{`.
+  - 3,000 seeded random walks over the V1 alphabet all produce parser-accepted canonical text.
+  - With an untrained (random-weight) model, constrained output always parses: 6 of 6 parsed with the grammar, 0 of 6 without.
+  - Constant-model tests: the full-softmax confidence is low, and `INVALID_TOKEN` is returned when the vocabulary cannot continue the grammar.
+- Evidence on synthetic dev cases (1056, phone-info, not the owner's held-out set):
+  - P5 proof model (900 steps): constrained and unconstrained outputs are identical (0 differences; all 1056 parse either way).
+  - Under-trained model (150 steps), unconstrained: malformed 100% (944 malformed JSON, 101 unknown tool, 11 unexpected field).
+  - Under-trained model, constrained: malformed 0%, exact 0.062, coverage 0, wrong execution 0. The confidence gate rejects all of its outputs, as designed.
+- Commands: `./gradlew :core:test :app:assembleDebug :app:lintDebug`; `python -m pytest training/tests -q`.
+- Results: VERIFIED locally. 199 core tests, 0 failures. 30 Python tests pass. Debug APK builds. Lint 0 errors, 30 warnings (unchanged).
+- NOT VERIFIED:
+  - The 0% malformed rate on the owner's held-out set (that set does not exist yet).
+  - Constrained-decoding latency on the phone. The PC benchmark model took 53–208 ms per generation.
+  - Everything on the device.
+- Next: the owner's training, held-out sets and adoption (training/README.md). Next engineering phase: P8, Qwen tool calling.

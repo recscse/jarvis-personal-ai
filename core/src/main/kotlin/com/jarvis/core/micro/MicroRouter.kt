@@ -16,10 +16,14 @@ class MicroSpecialist(
     val generate: (String) -> MicroGeneration,
 ) {
     companion object {
-        /** The specialist for a loaded model; the runtime is used by one caller at a time. */
-        fun of(file: JmmFile, domain: ToolDomain, settings: MicroModelSettings): MicroSpecialist {
+        /**
+         * The specialist for a loaded model; the runtime is used by one caller at a time. With constrained decoding on,
+         * it can only emit `{"route":"qwen"}` or calls to [callable] tools of its own [domain].
+         */
+        fun of(file: JmmFile, domain: ToolDomain, settings: MicroModelSettings, callable: ToolRegistry): MicroSpecialist {
             val runtime = MicroGptRuntime(file)
-            return MicroSpecialist(file.name, domain) { text -> runtime.generate(text, settings) }
+            val grammar = if (settings.constrainedDecoding) ToolCallGrammar.forTools(callable, setOf(domain)) else null
+            return MicroSpecialist(file.name, domain) { text -> runtime.generate(text, settings, grammar = grammar) }
         }
 
         /** Domain served by each known specialist name. */

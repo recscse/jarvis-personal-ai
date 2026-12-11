@@ -94,7 +94,7 @@ This writes `phone-info-int8-adopted.jmm`: the same weights, with an adoption re
 - it scored this exact file (SHA-256);
 - the held-out set had 300+ cases, 100+ not-mine cases and 30+ cases in each of en, hi and hinglish.
 
-`:core:microPredict` prints the app's own verdict ("App adoption check …") for any `.jmm`.
+`:core:microPredict` prints the app's own verdict ("App adoption check …") for any `.jmm`. It decodes with the same tool-call grammar as the phone (spec §6.2); add `-Pconstrained=false` to see what the model writes without it.
 
 ## 7. Import and switch on
 

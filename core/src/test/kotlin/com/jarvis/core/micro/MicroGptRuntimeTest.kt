@@ -85,4 +85,28 @@ class MicroGptRuntimeTest {
             }
         }
     }
+    @Test
+    fun `constrained decoding emits only grammar text and reports the model's own low confidence`() {
+        val routeOnly = ToolCallGrammar.forTools(com.jarvis.core.tools.ToolRegistry(emptyList()), emptySet())
+        val jsonVocab = listOf("<bos>", "<sep>", "<eos>", "<unk>", "a") + "{\"route:qwn}".map { it.toString() }.distinct()
+        val arch = JmmArch(layers = 1, heads = 1, embedding = 4, blockSize = 64, vocabSize = jsonVocab.size)
+        val tensors = LinkedHashMap<String, FloatArray>()
+        for ((name, slot) in arch.tensorSlots()) tensors[name] = FloatArray(slot.first.fold(1) { a, b -> a * b })
+        tensors.getValue("ln_f.bias")[0] = 1f
+        tensors.getValue("lm_head.weight")[jsonVocab.indexOf("a") * arch.embedding] = 10f
+        val runtime = MicroGptRuntime(JmmReader.read(JmmWriter.write("phone-info", "1", "0".repeat(64), arch, jsonVocab, tensors)))
+
+        val result = runtime.generate("ab", grammar = routeOnly)
+        assertEquals(MicroGeneration.Status.COMPLETE, result.status)
+        assertEquals("""{"route":"qwen"}""", result.text)
+        val p = 1.0 / (Math.exp(10.0) + jsonVocab.size - 1)
+        assertEquals(p, result.minProbability, 1e-9)
+        assertFalse(result.isConfident(MicroModelSettings()))
+    }
+
+    @Test
+    fun `constrained decoding stops with INVALID_TOKEN when the vocabulary cannot continue the grammar`() {
+        val routeOnly = ToolCallGrammar.forTools(com.jarvis.core.tools.ToolRegistry(emptyList()), emptySet())
+        assertEquals(MicroGeneration.Status.INVALID_TOKEN, constantModel("a").generate("ab", grammar = routeOnly).status)
+    }
 }
