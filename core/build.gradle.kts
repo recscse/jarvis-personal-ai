@@ -20,3 +20,13 @@ tasks.register<JavaExec>("exportToolSchema") {
     mainClass.set("com.jarvis.core.tools.ToolSchemaExportMain")
     args(layout.buildDirectory.file("tool-schema/jarvis-tools-v1.json").get().asFile.path)
 }
+
+// Writes random-weight phone-info .jmm files at the full v1 size, for timing load/generation on the phone before any
+// trained model exists (docs/SPECIALIST_MODELS_SPEC.md §6.4). Output stays in build/; never commit .jmm files.
+tasks.register<JavaExec>("writeBenchmarkMicroModel") {
+    group = "jarvis"
+    description = "Writes build/micro/phone-info-benchmark-{f32,int8}.jmm"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.jarvis.core.micro.BenchmarkMicroModelMain")
+    args(layout.buildDirectory.dir("micro").get().asFile.path)
+}

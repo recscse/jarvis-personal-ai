@@ -81,6 +81,16 @@ Works without a model loaded. Record what the Vivo clock/camera/settings apps ac
 - [ ] "open wifi settings" / "bluetooth settings kholo" → correct settings page.
 - [ ] After a launched app or settings page takes the screen, JARVIS stops listening (activity stops) and nothing is replayed when you return.
 
+## Micro-model runtime checklist (spec phase P4, added 2026-12-11, not yet device-verified)
+
+Make test files on the PC with `./gradlew :core:writeBenchmarkMicroModel` (random weights at the full v1 size, written to `core/build/micro/`; do not commit them) and copy them to the phone. Capture `adb logcat -s JarvisPerf:I`.
+
+- [ ] Import `phone-info-benchmark-int8.jmm` via "Import .jmm micro-model" → status shows load and test-generation milliseconds; logcat has `event=micro_load` and `event=micro_generate` lines with numbers only. Spec targets: load < 100 ms, 40-character generation < 50 ms (int8). Record the numbers.
+- [ ] Repeat with `phone-info-benchmark-f32.jmm` and record the numbers.
+- [ ] Import any other file (for example a `.litertlm` or a renamed text file) → clear refusal, nothing installed.
+- [ ] After the app's tool list changes (any future catalogue change), an old `.jmm` is refused with the tools_hash message.
+- [ ] Phone commands still answer exactly as before the import (micro-models are not used for routing yet).
+
 ## Device test record
 
 Record the handset's exact Android/Funtouch OS build, model file and SHA-256, runtime/library version, backend, test steps, raw measurements and observed failures. Do not infer GPU/NPU support from chipset specifications. Do not treat the 4,096-token heuristic as the model's actual context limit.

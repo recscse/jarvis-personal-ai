@@ -44,6 +44,7 @@ import com.jarvis.app.model.ModelRuntimeSettings
 import com.jarvis.app.voice.VoiceSettings
 import com.jarvis.app.model.LiteRtLocalConversationRuntime
 import com.jarvis.app.model.LocalModelFileStore
+import com.jarvis.app.model.MicroModelStore
 import com.jarvis.app.voice.OnDeviceVoiceController
 import com.jarvis.app.voice.WakeWordCoordinator
 import com.jarvis.app.voice.WakeWordService
@@ -65,6 +66,7 @@ import com.jarvis.app.tools.PhoneInfoTools
 import com.jarvis.core.routing.RuleRouter
 import com.jarvis.core.routing.TurnRouter
 import com.jarvis.core.tools.JarvisToolCatalog
+import com.jarvis.core.tools.ToolSchemaExporter
 import com.jarvis.core.conversation.toConversationEvidence
 
 /** [label] describes where an assistant reply came from (model output vs. verified phone data). */
@@ -90,6 +92,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var conversationOrchestrator: ConversationOrchestrator
     private lateinit var centralTaskEntry: CentralTaskEntry
     private lateinit var modelFileStore: LocalModelFileStore
+    private lateinit var microModelStore: MicroModelStore
+    private var microModelStatus by mutableStateOf("")
+    private var microModelBusy by mutableStateOf(false)
     private var localModelRuntime: LiteRtLocalConversationRuntime? = null
     private var evidenceReview by mutableStateOf<AnswerGenerationResult?>(null)
     private var reviewMessage by mutableStateOf("Evidence review uses exact stored excerpts and deterministic checks; it is separate from conversational model output.")
@@ -170,6 +175,23 @@ class MainActivity : ComponentActivity() {
             } catch (error: Exception) {
                 modelReady = false
                 modelStatus = error.message ?: "Could not import the selected model."
+            }
+        }
+    }
+
+    private val microModelPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        microModelBusy = true
+        microModelStatus = "Checking and importing the micro-model…"
+        lifecycleScope.launch {
+            microModelStatus = try {
+                val report = withContext(Dispatchers.Default) { microModelStore.import(uri) }
+                "Imported ${report.installed.name} ${report.installed.version}. Load ${report.loadMillis} ms, test generation " +
+                    "${report.generateMillis} ms (${report.generation.status.name.lowercase()}). Not used for commands until it passes evaluation."
+            } catch (error: Exception) {
+                error.message ?: "Could not import the micro-model."
+            } finally {
+                microModelBusy = false
             }
         }
     }
@@ -255,6 +277,9 @@ class MainActivity : ComponentActivity() {
         val phoneInfoTools = PhoneInfoTools(applicationContext, toolCatalog)
         val toolBindings = phoneInfoTools.bindings() + PhoneControlTools(applicationContext, toolCatalog).bindings()
         val callableTools = toolCatalog.only(toolBindings.map { it.spec.modelName }.toSet())
+        // Micro-models are trained against the full exported tool list, so they must carry this exact hash (spec §3.1).
+        microModelStore = MicroModelStore(applicationContext, ToolSchemaExporter().toolsHash(toolCatalog))
+        microModelStatus = describeMicroModels()
         centralTaskEntry = CentralTaskEntry(
             repository = com.jarvis.app.data.RoomTaskRepository(taskDao),
             journal = com.jarvis.app.data.RoomExecutionJournal(taskDao),
@@ -382,6 +407,12 @@ class MainActivity : ComponentActivity() {
             silentTurns = 0
             askJarvis(request.command, speakReply = true)
         }
+    }
+
+    private fun describeMicroModels(): String {
+        val installed = microModelStore.installed()
+        if (installed.isEmpty()) return "No micro-model imported."
+        return installed.joinToString("\n") { "${it.name} ${it.version} · ${it.bytes / 1024} KiB${if (it.quantized) " · int8" else ""} · SHA-256 ${it.sha256.take(16)}…" }
     }
 
     private fun hasWakeWordPermissions(): Boolean = requiredWakeWordPermissions().all {
@@ -685,6 +716,12 @@ class MainActivity : ComponentActivity() {
                 Text(modelFileName, style = MaterialTheme.typography.bodySmall)
                 Text("JARVIS runs the selected .litertlm model locally. Model weights are not bundled or downloaded. Start with a small quantized model and benchmark it on this phone.", style = MaterialTheme.typography.bodySmall)
                 Text(modelStatus, style = MaterialTheme.typography.bodySmall)
+                Text("Phone micro-models (experimental)", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = { microModelPicker.launch(arrayOf("*/*")) }, enabled = !microModelBusy) {
+                    Text("Import .jmm micro-model")
+                }
+                Text(microModelStatus, style = MaterialTheme.typography.bodySmall)
+                Text("Small models you train yourself for phone commands. They are checked against JARVIS's current tool list and timed on this phone; built-in rules keep answering until a model passes evaluation.", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { setGpuEnabled(!useGpu) }, enabled = !modelBusy && !taskEntryBusy && !conversationMode) {
                     Text(if (useGpu) "Inference: GPU (tap to use CPU)" else "Inference: CPU (tap to try GPU)")
                 }
