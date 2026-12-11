@@ -52,11 +52,14 @@ data class RoutingSettings(
 /**
  * A phrasing rule for one tool: whole-utterance patterns over normalised text plus argument extraction.
  * Patterns must match the entire (filler-stripped) utterance so that "how does a battery work" is not "get_battery".
+ * [arguments] receives the successful match (named group `slot` carries the spoken value). It returns raw argument
+ * values (normalised and validated by the router), omits an argument it could not understand (→ JARVIS asks for it),
+ * or returns null when the utterance is not really for this tool (→ the next rule or the conversation model).
  */
 data class ToolRule(
     val modelName: String,
     val patterns: List<Regex>,
-    val arguments: (normalizedText: String) -> Map<String, String> = { emptyMap() }
+    val arguments: (match: MatchResult) -> Map<String, String>? = { emptyMap() }
 )
 
 /**
@@ -77,9 +80,10 @@ class RuleRouter(
         if (normalized.isEmpty()) return null
         for (rule in rules) {
             val spec = registry.find(rule.modelName) ?: continue
-            if (rule.patterns.none { it.matches(normalized) }) continue
+            val match = rule.patterns.firstNotNullOfOrNull { it.matchEntire(normalized) } ?: continue
+            val extracted = rule.arguments(match) ?: continue
             val normalizedArgs = LinkedHashMap<String, String>()
-            for ((name, raw) in rule.arguments(normalized)) {
+            for ((name, raw) in extracted) {
                 val arg = spec.arg(name) ?: return null
                 normalizedArgs[name] = ArgumentNormalizer.normalize(arg, raw) ?: return null
             }

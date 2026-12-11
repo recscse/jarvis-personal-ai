@@ -54,6 +54,7 @@ import com.jarvis.core.conversation.ConversationEvidenceRetriever
 import com.jarvis.core.conversation.ConversationOrchestrator
 import com.jarvis.core.orchestration.CentralTaskEntry
 import com.jarvis.core.orchestration.CentralTaskEntryResult
+import com.jarvis.app.tools.PhoneControlTools
 import com.jarvis.app.tools.PhoneInfoTools
 import com.jarvis.core.routing.RuleRouter
 import com.jarvis.core.routing.TurnRouter
@@ -65,6 +66,7 @@ private data class ChatEntry(val role: String, val text: String, val label: Stri
 
 private const val MODEL_OUTPUT_LABEL = "Local model output · not independently fact-verified"
 private const val TOOL_OUTPUT_LABEL = "Phone information · read from Android and verified"
+private const val TOOL_REQUESTED_LABEL = "Request sent to Android · result not independently confirmed"
 
 private const val SETTINGS_PREFS = "jarvis_settings"
 private const val KEY_USE_GPU = "use_gpu"
@@ -216,10 +218,10 @@ class MainActivity : ComponentActivity() {
             }
         )
         val taskDao = database.jarvisDao()
-        // Phone tools: only tools with an executor on this device are routable (SPECIALIST_MODELS_SPEC §4.1, phase P2).
+        // Phone tools: only tools with an executor on this device are routable (SPECIALIST_MODELS_SPEC §4, phases P2–P3).
         val toolCatalog = JarvisToolCatalog.v1()
         val phoneInfoTools = PhoneInfoTools(applicationContext, toolCatalog)
-        val toolBindings = phoneInfoTools.bindings()
+        val toolBindings = phoneInfoTools.bindings() + PhoneControlTools(applicationContext, toolCatalog).bindings()
         val callableTools = toolCatalog.only(toolBindings.map { it.spec.modelName }.toSet())
         centralTaskEntry = CentralTaskEntry(
             repository = com.jarvis.app.data.RoomTaskRepository(taskDao),
@@ -392,6 +394,19 @@ class MainActivity : ComponentActivity() {
                         speakNow(result.message)
                         toolPermissions.launch(result.permissions.toTypedArray())
                     }
+                    is CentralTaskEntryResult.Requested -> {
+                        updateAssistantMessage(result.message, TOOL_REQUESTED_LABEL)
+                        modelStatus = "Task ${result.taskId.value}: ${result.toolName} requested; Android could not confirm the result."
+                        speakWhenComplete = false
+                        speakNow(result.message)
+                    }
+                    is CentralTaskEntryResult.Declined -> {
+                        updateAssistantMessage(result.message, label = null)
+                        modelStatus = result.message
+                        if (!toolTurn) modelBusy = false
+                        speakWhenComplete = false
+                        speakNow(result.message)
+                    }
                     is CentralTaskEntryResult.Clarification -> {
                         updateAssistantMessage(result.question, label = null)
                         modelStatus = result.question
@@ -561,7 +576,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Text(voiceStatus, style = MaterialTheme.typography.bodySmall)
-                Text("Voice and text use the same local conversation model. Relevant passages are retrieved only from documents you imported. Questions about the phone itself (time, date, battery, storage, network, next alarm, calendar) are answered from Android with a verified read; model output cannot execute phone actions.", style = MaterialTheme.typography.bodySmall)
+                Text("Voice and text use the same local conversation model. Relevant passages are retrieved only from documents you imported. Phone questions (time, battery, storage, network, alarms, calendar) and simple phone commands (open an app, set an alarm or timer, torch, settings pages) run through JARVIS's checked tool path, not the language model; model output cannot execute phone actions.", style = MaterialTheme.typography.bodySmall)
                 if (chatTranscript.isNotEmpty()) {
                     Text("Conversation", style = MaterialTheme.typography.titleMedium)
                     chatTranscript.takeLast(12).forEach { entry ->

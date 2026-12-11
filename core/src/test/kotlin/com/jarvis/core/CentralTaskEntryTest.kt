@@ -6,6 +6,8 @@ import com.jarvis.core.execution.ExecutionJournal
 import com.jarvis.core.orchestration.CentralTaskEntry
 import com.jarvis.core.orchestration.CentralTaskEntryResult
 import com.jarvis.core.orchestration.ToolBinding
+import com.jarvis.core.orchestration.ToolPreparation
+import com.jarvis.core.routing.DefaultToolRules
 import com.jarvis.core.execution.CapabilityExecutor
 import com.jarvis.core.execution.PostconditionVerifier
 import com.jarvis.core.routing.RuleRouter
@@ -193,6 +195,156 @@ class CentralTaskEntryTest {
         val chat = assertIs<CentralTaskEntryResult.Completed>(entry.submit("how does a battery work?"))
         assertEquals("Model reply.", chat.answer)
     }
+
+    @Test
+    fun clarificationAnswerCompletesTheAlarm() = runSuspend {
+        val repository = InMemoryTaskRepository()
+        val journal = InMemoryExecutionJournal(repository)
+        val alarms = mutableListOf<String>()
+        val entry = controlEntry(repository, journal, alarmBinding(alarms, verified = true))
+
+        val question = assertIs<CentralTaskEntryResult.Clarification>(entry.submit("alarm lagao"))
+        assertEquals("For what time?", question.question)
+        assertEquals(0, journal.dispatchCount)
+        assertTrue(entry.routesToTool("subah 6 baje"))
+
+        val done = assertIs<CentralTaskEntryResult.Completed>(entry.submit("subah 6 baje"))
+        assertEquals("Alarm set for 06:00.", done.answer)
+        assertEquals(listOf("06:00"), alarms)
+        assertEquals(1, journal.dispatchCount)
+    }
+
+    @Test
+    fun clarificationCanBeCancelledOrReplacedAndExpires() = runSuspend {
+        val repository = InMemoryTaskRepository()
+        var clock = Instant.parse("2026-12-11T09:30:00Z")
+        val alarms = mutableListOf<String>()
+        val entry = controlEntry(repository, InMemoryExecutionJournal(repository), alarmBinding(alarms, verified = true), now = { clock })
+
+        assertIs<CentralTaskEntryResult.Clarification>(entry.submit("set an alarm"))
+        assertEquals("Okay, I've cancelled that.", assertIs<CentralTaskEntryResult.Declined>(entry.submit("rehne do")).message)
+
+        assertIs<CentralTaskEntryResult.Clarification>(entry.submit("set an alarm"))
+        clock = clock.plusSeconds(600)
+        assertTrue(!entry.routesToTool("6 am"))
+        assertIs<CentralTaskEntryResult.NotCompleted>(entry.submit("6 am"))  // expired → conversation (model unavailable)
+        assertEquals(emptyList(), alarms)
+
+        assertIs<CentralTaskEntryResult.Clarification>(entry.submit("set an alarm"))
+        assertIs<CentralTaskEntryResult.NotCompleted>(entry.submit("tell me a joke"))  // not an answer → conversation
+        assertIs<CentralTaskEntryResult.NotCompleted>(entry.submit("7 am"))  // pending was cleared
+        assertEquals(emptyList(), alarms)
+    }
+
+    @Test
+    fun unconfirmableActionIsReportedAsRequestedNotSuccess() = runSuspend {
+        val repository = InMemoryTaskRepository()
+        val alarms = mutableListOf<String>()
+        val entry = controlEntry(repository, InMemoryExecutionJournal(repository), alarmBinding(alarms, verified = false))
+
+        val requested = assertIs<CentralTaskEntryResult.Requested>(entry.submit("set an alarm for 6 am"))
+        assertEquals("I've asked the clock app to set an alarm for 06:00.", requested.message)
+        assertTrue(repository.find(requested.taskId)?.status != TaskStatus.COMPLETED_VERIFIED)
+        assertEquals(StepStatus.OUTCOME_UNKNOWN, repository.loadLatestPlan(requested.taskId)!!.steps.single().status)
+    }
+
+    @Test
+    fun executorThatCannotConfirmDispatchIsAlsoRequested() = runSuspend {
+        val repository = InMemoryTaskRepository()
+        val binding = ToolBinding(
+            spec = JarvisToolCatalog.v1().find("open_app")!!,
+            executor = CapabilityExecutor { proposal, _, _ ->
+                ExecutionResult(ExecutionId("x"), ExecutionStatus.SUCCEEDED, SideEffectState.UNKNOWN, mapOf("app" to proposal.arguments.getValue("app")))
+            },
+            verifier = PostconditionVerifier { _, _ -> error("pipeline must not verify an unconfirmed side effect") },
+            prepare = { call -> ToolPreparation.Ready(call.copy(arguments = mapOf("app" to "WhatsApp"))) }
+        )
+        val entry = controlEntry(repository, InMemoryExecutionJournal(repository), binding)
+
+        assertEquals("Opening WhatsApp.", assertIs<CentralTaskEntryResult.Requested>(entry.submit("whatsapp kholo")).message)
+    }
+
+    @Test
+    fun preparationCanDeclineOrAskBeforeAnyTaskExists() = runSuspend {
+        val repository = InMemoryTaskRepository()
+        val journal = InMemoryExecutionJournal(repository)
+        val launched = mutableListOf<String>()
+        val binding = ToolBinding(
+            spec = JarvisToolCatalog.v1().find("open_app")!!,
+            executor = CapabilityExecutor { proposal, _, _ ->
+                launched += proposal.arguments.getValue("app")
+                ExecutionResult(ExecutionId("x"), ExecutionStatus.SUCCEEDED, SideEffectState.CONFIRMED, proposal.arguments)
+            },
+            verifier = PostconditionVerifier { proposal, _ ->
+                VerificationResult(VerificationStatus.INCONCLUSIVE, proposal.expectedPostcondition, emptyList(), emptySet(), "no read-back")
+            },
+            prepare = { call ->
+                when (call.arguments.getValue("app").lowercase()) {
+                    "door" -> ToolPreparation.Decline("I couldn't find an app called door.")
+                    "you" -> ToolPreparation.Clarify("app", "Which one: YouTube or YouTube Music?")
+                    else -> ToolPreparation.Ready(call.copy(arguments = mapOf("app" to "YouTube Music")))
+                }
+            }
+        )
+        val entry = controlEntry(repository, journal, binding)
+
+        assertEquals("I couldn't find an app called door.", assertIs<CentralTaskEntryResult.Declined>(entry.submit("open door")).message)
+        assertEquals(0, journal.dispatchCount)
+        assertEquals("Which one: YouTube or YouTube Music?", assertIs<CentralTaskEntryResult.Clarification>(entry.submit("open you")).question)
+        assertEquals("Opening YouTube Music.", assertIs<CentralTaskEntryResult.Requested>(entry.submit("YouTube Music")).message)
+        assertEquals(listOf("YouTube Music"), launched)
+    }
+
+    @Test
+    fun failedToolUsesItsSpecificExplanation() = runSuspend {
+        val repository = InMemoryTaskRepository()
+        val binding = ToolBinding(
+            spec = JarvisToolCatalog.v1().find("torch")!!,
+            executor = CapabilityExecutor { _, _, _ ->
+                ExecutionResult(ExecutionId("x"), ExecutionStatus.FAILED, SideEffectState.NOT_STARTED, mapOf("reply_key" to "no_torch"), "NO_TORCH")
+            },
+            verifier = PostconditionVerifier { _, _ -> error("must not verify") }
+        )
+        val entry = controlEntry(repository, InMemoryExecutionJournal(repository), binding)
+
+        assertEquals(
+            "This phone doesn't have a torch I can control.",
+            assertIs<CentralTaskEntryResult.NotCompleted>(entry.submit("torch jalao")).message
+        )
+    }
+
+    private fun controlEntry(
+        repository: InMemoryTaskRepository,
+        journal: InMemoryExecutionJournal,
+        binding: ToolBinding,
+        now: () -> Instant = { Instant.parse("2026-12-11T09:30:00Z") }
+    ) = CentralTaskEntry(
+        repository = repository,
+        journal = journal,
+        conversation = failingConversation(),
+        now = now,
+        newId = sequenceIds(),
+        toolRouter = TurnRouter(listOf(RuleRouter(
+            JarvisToolCatalog.v1().only(setOf(binding.spec.modelName)),
+            DefaultToolRules.v1 { java.time.LocalTime.of(15, 0) }
+        ))),
+        toolBindings = listOf(binding),
+        zone = { java.time.ZoneOffset.UTC }
+    )
+
+    private fun alarmBinding(alarms: MutableList<String>, verified: Boolean) = ToolBinding(
+        spec = JarvisToolCatalog.v1().find("set_alarm")!!,
+        executor = CapabilityExecutor { proposal, _, _ ->
+            alarms += proposal.arguments.getValue("time")
+            ExecutionResult(ExecutionId("alarm"), ExecutionStatus.SUCCEEDED, SideEffectState.CONFIRMED, mapOf("time" to proposal.arguments.getValue("time")))
+        },
+        verifier = PostconditionVerifier { proposal, _ ->
+            VerificationResult(
+                if (verified) VerificationStatus.VERIFIED else VerificationStatus.INCONCLUSIVE,
+                proposal.expectedPostcondition, emptyList(), emptySet(), "next alarm read-back"
+            )
+        }
+    )
 
     private fun toolEntry(
         repository: InMemoryTaskRepository,

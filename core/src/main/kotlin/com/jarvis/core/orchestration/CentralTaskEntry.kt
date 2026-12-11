@@ -6,12 +6,20 @@ import com.jarvis.core.domain.*
 import com.jarvis.core.execution.*
 import com.jarvis.core.ports.TaskRepository
 import com.jarvis.core.routing.RouteDecision
+import com.jarvis.core.routing.SpokenDuration
+import com.jarvis.core.routing.SpokenTime
 import com.jarvis.core.routing.TurnRouter
+import com.jarvis.core.routing.normalizeUtterance
+import com.jarvis.core.tools.ArgType
+import com.jarvis.core.tools.ArgumentNormalizer
 import com.jarvis.core.tools.ReplyComposer
 import com.jarvis.core.tools.ToolCall
 import com.jarvis.core.tools.ToolSpec
 import com.jarvis.core.tools.toActionProposal
+import java.time.Duration
 import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
 import java.util.UUID
 
 sealed interface CentralTaskEntryResult {
@@ -36,16 +44,57 @@ sealed interface CentralTaskEntryResult {
 
     /** The tool is clear but a required detail is missing. No task was created and nothing ran. */
     data class Clarification(val toolName: String, val question: String) : CentralTaskEntryResult
+
+    /**
+     * Android accepted the request but its effect could not be independently confirmed (for example an app launch).
+     * The task is durably recorded with an unknown outcome and is never replayed automatically.
+     */
+    data class Requested(val taskId: TaskId, val toolName: String, val message: String) : CentralTaskEntryResult
+
+    /** The tool cannot run for this request (for example no installed app matches). No task was created. */
+    data class Declined(val toolName: String, val message: String) : CentralTaskEntryResult
 }
 
-/** A tool the app can actually run on this device: its trusted spec plus executor and independent verifier. */
+/** Outcome of [ToolBinding.prepare], which runs before any task is created. */
+sealed interface ToolPreparation {
+    data class Ready(val call: ToolCall.Invoke) : ToolPreparation
+    data class Clarify(val missingArgument: String, val question: String) : ToolPreparation
+    data class Decline(val message: String) : ToolPreparation
+}
+
+/**
+ * A tool the app can actually run on this device: its trusted spec plus executor and independent verifier.
+ *
+ * Side-effect convention for the existing pipeline: an executor reports `SideEffectState.CONFIRMED` when Android
+ * accepted the request, and the verifier then decides VERIFIED (read back), INCONCLUSIVE (no read-back possible) or
+ * NOT_VERIFIED. An executor that cannot tell whether Android accepted reports UNKNOWN.
+ */
 class ToolBinding(
     val spec: ToolSpec,
     val executor: CapabilityExecutor,
     val verifier: PostconditionVerifier,
     /** Android permissions from [ToolSpec.requiredAndroidPermissions] that are not currently granted. */
-    val missingPermissions: () -> Set<String> = { emptySet() }
+    val missingPermissions: () -> Set<String> = { emptySet() },
+    /** Resolves arguments against the device (e.g. an app name) before a task exists; may ask or decline instead. */
+    val prepare: suspend (ToolCall.Invoke) -> ToolPreparation = { ToolPreparation.Ready(it) }
 )
+
+/** Clarification behaviour as configuration (decision D-005). */
+data class ClarificationSettings(
+    /** How long JARVIS waits for the answer to "For what time?" before treating the next turn as new. */
+    val timeout: Duration = Duration.ofSeconds(90),
+    /** Replies that abandon the pending question. */
+    val cancelPhrases: List<String> = listOf(
+        "cancel", "never mind", "nevermind", "forget it", "leave it", "no", "nothing", "rehne do", "chhodo", "chodo",
+        "kuch nahi", "रहने दो", "छोड़ो", "कुछ नहीं"
+    ),
+    val cancelledReply: String = "Okay, I've cancelled that."
+) {
+    init {
+        require(!timeout.isNegative && !timeout.isZero && timeout <= Duration.ofMinutes(10)) { "timeout must be within 10 minutes" }
+        require(cancelPhrases.all { it == normalizeUtterance(it) && it.isNotBlank() }) { "cancelPhrases must be normalised" }
+    }
+}
 
 /**
  * The single entry point for a user turn.
@@ -66,19 +115,30 @@ class CentralTaskEntry(
     private val toolRouter: TurnRouter? = null,
     toolBindings: List<ToolBinding> = emptyList(),
     private val isDeviceLocked: () -> Boolean = { false },
-    private val replyComposer: ReplyComposer = ReplyComposer()
+    private val replyComposer: ReplyComposer = ReplyComposer(),
+    private val clarification: ClarificationSettings = ClarificationSettings(),
+    private val zone: () -> ZoneId = ZoneId::systemDefault
 ) {
     private val bindings: Map<String, ToolBinding> = toolBindings.associateBy { it.spec.modelName }
+
+    /** The question JARVIS just asked for a tool, held in memory only. Callers submit one turn at a time. */
+    private data class PendingClarification(val call: ToolCall.Invoke, val missingArgument: String, val askedAt: Instant)
+
+    @Volatile private var pending: PendingClarification? = null
 
     init {
         require(bindings.size == toolBindings.size) { "Each tool may be bound only once" }
     }
 
     /** True when this text would be handled by a phone tool, so the conversation model is not needed. */
-    fun routesToTool(message: String): Boolean = when (val decision = route(message.trim())) {
-        is RouteDecision.DirectToolCall -> decision.call.spec.modelName in bindings
-        is RouteDecision.Clarify -> decision.call.spec.modelName in bindings
-        else -> false
+    fun routesToTool(message: String): Boolean {
+        val text = message.trim()
+        if (activePending() != null && (isCancel(text) || answerPending(text) != null)) return true
+        return when (val decision = route(text)) {
+            is RouteDecision.DirectToolCall -> decision.call.spec.modelName in bindings
+            is RouteDecision.Clarify -> decision.call.spec.modelName in bindings
+            else -> false
+        }
     }
 
     suspend fun submit(
@@ -89,16 +149,75 @@ class CentralTaskEntry(
         require(question.isNotBlank()) { "Message cannot be blank." }
         require(question.length <= MAX_MESSAGE_CHARACTERS) { "Message is too long." }
 
+        // An answer to the question JARVIS just asked ("For what time?" → "6 am") completes that tool call,
+        // unless the new turn is itself a different tool request.
+        activePending()?.let { waiting ->
+            pending = null
+            if (isCancel(question)) return CentralTaskEntryResult.Declined(waiting.call.spec.modelName, clarification.cancelledReply)
+            val routed = route(question)
+            if (routed !is RouteDecision.DirectToolCall && routed !is RouteDecision.Clarify) {
+                answerPending(question, waiting)?.let { completed ->
+                    bindings[completed.spec.modelName]?.let { return prepareAndRun(question, completed, it, "clarification") }
+                }
+            }
+        }
         when (val decision = route(question)) {
             is RouteDecision.DirectToolCall -> bindings[decision.call.spec.modelName]?.let {
-                return submitToolTurn(question, decision.call, it, decision.source)
+                return prepareAndRun(question, decision.call, it, decision.source)
             }
             is RouteDecision.Clarify -> if (decision.call.spec.modelName in bindings) {
-                return CentralTaskEntryResult.Clarification(decision.call.spec.modelName, replyComposer.clarify(decision.call))
+                return askFor(ToolCall.Invoke(decision.call.spec, emptyMap()), decision.call.missingArgument, replyComposer.clarify(decision.call))
             }
             else -> Unit
         }
         return submitConversationTurn(question, onPartial)
+    }
+
+    private suspend fun prepareAndRun(question: String, call: ToolCall.Invoke, binding: ToolBinding, source: String): CentralTaskEntryResult {
+        val missing = binding.missingPermissions()
+        if (missing.isNotEmpty()) {
+            return CentralTaskEntryResult.PermissionRequired(
+                binding.spec.modelName, missing, "JARVIS needs your permission for this. Allow it, then ask again."
+            )
+        }
+        return when (val prepared = binding.prepare(call)) {
+            is ToolPreparation.Ready -> {
+                if (prepared.call.spec != binding.spec) return CentralTaskEntryResult.Declined(binding.spec.modelName, GENERIC_TOOL_FAILURE)
+                submitToolTurn(question, prepared.call, binding, source)
+            }
+            is ToolPreparation.Clarify -> askFor(call, prepared.missingArgument, prepared.question)
+            is ToolPreparation.Decline -> CentralTaskEntryResult.Declined(binding.spec.modelName, prepared.message)
+        }
+    }
+
+    private fun askFor(call: ToolCall.Invoke, missingArgument: String, question: String): CentralTaskEntryResult {
+        val arg = call.spec.arg(missingArgument)
+        if (arg == null || !arg.required) return CentralTaskEntryResult.Declined(call.spec.modelName, GENERIC_TOOL_FAILURE)
+        pending = PendingClarification(call.copy(arguments = call.arguments - missingArgument), missingArgument, now())
+        return CentralTaskEntryResult.Clarification(call.spec.modelName, question)
+    }
+
+    private fun activePending(): PendingClarification? = pending?.takeIf {
+        Duration.between(it.askedAt, now()) <= clarification.timeout
+    }
+
+    private fun isCancel(text: String): Boolean = normalizeUtterance(text) in clarification.cancelPhrases
+
+    private fun answerPending(text: String, waiting: PendingClarification? = activePending()): ToolCall.Invoke? {
+        if (waiting == null) return null
+        val arg = waiting.call.spec.arg(waiting.missingArgument) ?: return null
+        val spoken = normalizeUtterance(text)
+        if (spoken.isEmpty()) return null
+        val raw = when (arg.type) {
+            ArgType.TIME_OF_DAY -> SpokenTime.parse(spoken, LocalTime.ofInstant(now(), zone()))
+            ArgType.DURATION_SECONDS -> SpokenDuration.parse(spoken)?.toString()
+            ArgType.ENUM -> arg.enumValues.firstOrNull { value -> spoken.split(' ').contains(value) }
+            ArgType.BOOLEAN -> when (spoken) { "on", "yes", "haan", "han" -> "true"; "off" -> "false"; else -> null }
+            ArgType.APP_NAME, ArgType.STRING -> text.trim().takeIf { it.split(Regex("\\s+")).size <= 4 }
+            ArgType.INT -> spoken.takeIf { it.matches(Regex("-?\\d+")) }
+        } ?: return null
+        val value = ArgumentNormalizer.normalize(arg, raw) ?: return null
+        return waiting.call.copy(arguments = waiting.call.arguments + (arg.name to value))
     }
 
     private fun route(question: String): RouteDecision =
@@ -214,12 +333,6 @@ class CentralTaskEntry(
         question: String, call: ToolCall.Invoke, binding: ToolBinding, source: String
     ): CentralTaskEntryResult {
         val spec = binding.spec
-        val missing = binding.missingPermissions()
-        if (missing.isNotEmpty()) {
-            return CentralTaskEntryResult.PermissionRequired(
-                spec.modelName, missing, "JARVIS needs your permission for this. Allow it, then ask again."
-            )
-        }
         val task = newTask(question)
         var execution: ExecutionResult? = null
         var verification: VerificationResult? = null
@@ -263,14 +376,26 @@ class CentralTaskEntry(
         )
         val result = runSingleStepTask(task, step)
         val executed = execution
-        val verified = verification
-        val reply = if (executed != null && verified != null) {
-            replyComposer.compose(spec, executed, verified, isDeviceLocked())
+        // When the executor could not confirm Android accepted a side effect, the pipeline reports INCONCLUSIVE
+        // without calling the verifier; treat it the same as an inconclusive verification.
+        val verified = verification ?: if (executed?.status == ExecutionStatus.SUCCEEDED) {
+            VerificationResult(VerificationStatus.INCONCLUSIVE, spec.postcondition, emptyList(), emptySet(), "Side effect not confirmed.")
         } else null
-        return when (result) {
-            is TaskRunResult.Completed -> CentralTaskEntryResult.Completed(
+        val reply = when {
+            executed != null && verified != null -> replyComposer.compose(spec, executed, verified, isDeviceLocked())
+            executed != null -> replyComposer.compose(
+                spec, executed,
+                VerificationResult(VerificationStatus.NOT_VERIFIED, spec.postcondition, emptyList(), emptySet(), "Execution failed."),
+                isDeviceLocked()
+            )
+            else -> null
+        }
+        return when {
+            result is TaskRunResult.Completed -> CentralTaskEntryResult.Completed(
                 task.id, reply ?: GENERIC_TOOL_DONE, emptyList(), result.verification, spec.modelName
             )
+            executed?.status == ExecutionStatus.SUCCEEDED && verified?.status == VerificationStatus.INCONCLUSIVE ->
+                CentralTaskEntryResult.Requested(task.id, spec.modelName, reply ?: GENERIC_TOOL_REQUESTED)
             else -> notCompleted(task.id, result, spec.modelName, fallbackMessage = reply ?: GENERIC_TOOL_FAILURE)
         }
     }
@@ -403,5 +528,6 @@ class CentralTaskEntry(
         const val CAPABILITY_ID = "conversation.generate_response"
         private const val GENERIC_TOOL_FAILURE = "Sorry, I couldn't do that."
         private const val GENERIC_TOOL_DONE = "Done."
+        private const val GENERIC_TOOL_REQUESTED = "I've asked your phone to do that, but I couldn't confirm it."
     }
 }

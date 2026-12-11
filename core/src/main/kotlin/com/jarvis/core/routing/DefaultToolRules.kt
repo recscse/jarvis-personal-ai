@@ -1,17 +1,31 @@
 package com.jarvis.core.routing
 
+import java.time.LocalTime
+
 /**
- * Baseline phrasing rules for the Batch A phone-information tools in English, Hindi and Hinglish.
+ * Baseline phrasing rules for the v1 phone tools in English, Hindi and Hinglish.
  *
  * Patterns run against [normalizeUtterance] output after filler stripping, so they contain no punctuation or
- * apostrophes ("what's" → "whats"). They are deliberately narrow: an utterance that does not match exactly goes to the
- * conversation model, which is the safe default. Extend by adding phrasings, never by loosening to substring matches.
+ * apostrophes ("what's" → "whats", "6:30" → "6 30"). They are deliberately narrow: an utterance that does not match
+ * exactly goes to the conversation model, which is the safe default. Extend by adding phrasings, never by loosening to
+ * substring matches. Order matters: information rules first, then specific control rules, and `open_app` last.
+ *
+ * @param now clock used to interpret an alarm hour said without am/pm (next occurrence).
  */
 object DefaultToolRules {
-    fun v1(): List<ToolRule> = listOf(time(), date(), battery(), storage(), network(), nextAlarm(), todayEvents())
+    fun v1(now: () -> LocalTime = LocalTime::now): List<ToolRule> = listOf(
+        time(), date(), battery(), storage(), network(), nextAlarm(), todayEvents(),
+        setAlarm(now), setTimer(), torch(), openSettings(), openApp()
+    )
 
-    private fun rule(name: String, vararg patterns: String, args: (String) -> Map<String, String> = { emptyMap() }) =
+    private fun rule(name: String, vararg patterns: String, args: (MatchResult) -> Map<String, String>? = { emptyMap() }) =
         ToolRule(name, patterns.map { Regex(it) }, args)
+
+    /** The spoken value captured by the named group `slot`, or null when the matched pattern has no such group. */
+    private fun MatchResult.slot(): String? =
+        runCatching { groups["slot"] }.getOrNull()?.value?.trim()?.takeIf { it.isNotEmpty() }
+
+    // ---- Batch A: phone information ----
 
     private fun time() = rule(
         "get_time",
@@ -89,7 +103,95 @@ object DefaultToolRules {
         "(aaj|kal) (koi )?meeting hai( kya)?",
         "(आज|कल) (का|के|की) (कार्यक्रम|शेड्यूल|मीटिंग|मीटिंग्स|कैलेंडर)( क्या है| क्या हैं)?",
         "(आज|कल) (कोई )?मीटिंग है( क्या)?",
-        args = { text -> mapOf("day" to if (TOMORROW.containsMatchIn(text)) "tomorrow" else "today") }
+        args = { match -> mapOf("day" to if (TOMORROW.containsMatchIn(match.value)) "tomorrow" else "today") }
+    )
+
+    // ---- Batch B: phone control ----
+
+    private fun setAlarm(now: () -> LocalTime) = rule(
+        "set_alarm",
+        "(set|put|keep|make) (an |a |the |my )?alarm (for|at) (?<slot>.+)",
+        "(wake me up|wake me|get me up) (at|by) (?<slot>.+)",
+        "alarm (for|at) (?<slot>.+)",
+        "(?<slot>.+?) (ka|ki|ke|wala) alarm (laga do|lagao|laga dena|lagana|set karo|set kar do|set kardo)",
+        "alarm (laga do|lagao|set karo|set kar do) (?<slot>.+)",
+        "(?<slot>.+?) (baje )?(utha dena|uthana|jaga dena|uthaana)",
+        "(?<slot>.+?) (का|के|वाला) अलार्म (लगा दो|लगाओ|लगा देना|सेट करो|सेट कर दो)",
+        // Without a time: the router asks "For what time?"
+        "(set|put|make) (an |a )?(new )?alarm",
+        "(an )?alarm (please|laga do|lagao|set karo|set kar do|lagana hai)",
+        "अलार्म (लगा दो|लगाओ|सेट करो|लगाना है)",
+        args = { match ->
+            val time = match.slot()?.let { SpokenTime.parse(it, now()) }
+            if (time == null) emptyMap() else mapOf("time" to time)
+        }
+    )
+
+    private fun setTimer() = rule(
+        "set_timer",
+        "(set|start|put|make) (a |an )?timer (for|of) (?<slot>.+)",
+        "(set|start|put|make) (a |an )?(?<slot>.+?) timer",
+        "timer (for|of) (?<slot>.+)",
+        "(?<slot>.+?) (ka|ki|ke) timer (laga do|lagao|set karo|set kar do|start karo|chalu karo|laga dena)",
+        "timer (laga do|lagao|set karo|start karo) (?<slot>.+)",
+        "(?<slot>.+?) (का|की|के) टाइमर (लगा दो|लगाओ|सेट करो|चालू करो)",
+        "(?<slot>.+?) timer",
+        // Without a duration: the router asks "For how long?"
+        "(set|start|put|make) (a |an )?(new )?timer",
+        "timer (please|laga do|lagao|set karo|start karo|chalu karo)",
+        "टाइमर (लगा दो|लगाओ|चालू करो)",
+        args = { match ->
+            val seconds = match.slot()?.let { SpokenDuration.parse(it) }
+            if (seconds == null) emptyMap() else mapOf("seconds" to seconds.toString())
+        }
+    )
+
+    private fun torch() = rule(
+        "torch",
+        "(turn|switch|put) (?<slot>on|off) (the |my )?(torch|flashlight|flash light|flash)",
+        "(turn|switch|put) (the |my )?(torch|flashlight|flash light|flash) (?<slot>on|off)",
+        "(torch|flashlight|flash light|flash) (?<slot>on|off)( karo| kar do)?",
+        "(torch|flashlight|flash light|flash) (?<slot>jalao|jala do|chalu karo|chala do|band karo|band kar do|bujhao|bujha do)",
+        "(टॉर्च|फ्लैशलाइट) (?<slot>जलाओ|जला दो|ऑन करो|चालू करो|बंद करो|बंद कर दो|बुझाओ|ऑफ करो)",
+        args = { match ->
+            when (match.slot()) {
+                "on", "jalao", "jala do", "chalu karo", "chala do", "जलाओ", "जला दो", "ऑन करो", "चालू करो" -> mapOf("on" to "true")
+                "off", "band karo", "band kar do", "bujhao", "bujha do", "बंद करो", "बंद कर दो", "बुझाओ", "ऑफ करो" -> mapOf("on" to "false")
+                else -> null
+            }
+        }
+    )
+
+    private fun openSettings() = rule(
+        "open_settings",
+        "(open |go to |show |show me )?(the |my )?(?<slot>$SETTINGS_PAGES) settings( page)?( kholo| khol do| open karo| dikhao)?",
+        "(?<slot>$SETTINGS_PAGES) (ki|ke|ka) settings? (kholo|khol do|open karo|dikhao)",
+        "(?<slot>$SETTINGS_PAGES_HI) (की )?(सेटिंग|सेटिंग्स) (खोलो|खोल दो|दिखाओ)",
+        args = { match -> match.slot()?.let { SETTINGS_ALIASES[it] }?.let { mapOf("page" to it) } }
+    )
+
+    private fun openApp() = rule(
+        "open_app",
+        "(open|launch|start|run) (the |my )?(?<slot>.+?)( app| application)?",
+        "(?<slot>.+?)( app)? (kholo|khol do|open karo|open kar do|chalao|chala do|chalu karo|start karo|launch karo)",
+        "(?<slot>.+?)( ऐप)? (खोलो|खोल दो|चलाओ|ओपन करो|चालू करो)",
+        args = { match ->
+            val name = match.slot() ?: return@rule null
+            // Long or sentence-like objects ("open a bank account at sbi") are not app names.
+            if (name.split(' ').size > MAX_APP_NAME_WORDS) null else mapOf("app" to name)
+        }
+    )
+
+    private const val MAX_APP_NAME_WORDS = 3
+    private const val SETTINGS_PAGES = "wifi|wi fi|bluetooth|display|screen|sound|volume|battery|apps|app|application"
+    private const val SETTINGS_PAGES_HI = "वाईफाई|वाई फाई|ब्लूटूथ|डिस्प्ले|साउंड|बैटरी|ऐप"
+    private val SETTINGS_ALIASES = mapOf(
+        "wifi" to "wifi", "wi fi" to "wifi", "वाईफाई" to "wifi", "वाई फाई" to "wifi",
+        "bluetooth" to "bluetooth", "ब्लूटूथ" to "bluetooth",
+        "display" to "display", "screen" to "display", "डिस्प्ले" to "display",
+        "sound" to "sound", "volume" to "sound", "साउंड" to "sound",
+        "battery" to "battery", "बैटरी" to "battery",
+        "apps" to "apps", "app" to "apps", "application" to "apps", "ऐप" to "apps"
     )
 
     private val TOMORROW = Regex("(^| )(tomorrow|kal|कल)( |$)")
