@@ -1,6 +1,6 @@
 # Specialist micro-models, phone tools and routing — build specification
 
-Status: **Specification (approved direction). P1 (tool contract), P2 (phone-info tools + rule router) and P3 (phone-control tools, clarify flow, app-name resolver) implemented in source 2026-12-11; P2/P3 not yet device-verified; later phases not yet implemented.** Decision D-010 records the owner's direction. Nothing in this document is built until the engineering log says so.
+Status: **Specification (approved direction). P1 (tool contract), P2 (phone-info tools + rule router), P3 (phone-control tools, clarify flow, app-name resolver) and P4 (micro-model runtime, `.jmm` loader/importer, golden test) implemented in source 2026-12-11; P2–P4 not yet device-verified; later phases not yet implemented.** Decision D-010 records the owner's direction. Nothing in this document is built until the engineering log says so.
 
 Audience: the owner and any coding assistant implementing JARVIS. Read `AGENTS.md`, `docs/ARCHITECTURE.md` and `docs/DECISIONS.md` first. This spec extends the existing control layer (`CapabilityManifest`, `ActionExecutionPipeline`, `TaskOrchestrator`, `RoomExecutionJournal`); it does not replace it.
 
@@ -255,6 +255,13 @@ header: { "name": "phone-info", "version": "2026.12.1", "arch": {...}, "vocab": 
           "train_data_version": "...", "eval": {"tool_accuracy": 0.97, ...} }
 ```
 
+- Exact rules (implemented in `core/.../micro/JmmFormat.kt`, P4):
+  - Header length is a little-endian u32 (≤ 1 MiB); tensor `offset` / `scale_offset` are byte offsets into the data section that follows the header.
+  - `arch`: `{"type":"gpt","n_layer","n_head","n_embd","block_size","vocab_size","gelu":"erf"|"tanh","ln_eps"}`; `gelu` defaults to `erf` (PyTorch `nn.GELU()`), `ln_eps` to 1e-5.
+  - Tensor names follow nanoGPT without the `transformer.` prefix: `wte.weight`, `wpe.weight`, `h.{i}.ln_1|ln_2.weight|bias`, `h.{i}.attn.c_attn|c_proj.weight|bias`, `h.{i}.mlp.c_fc|c_proj.weight|bias`, `ln_f.weight|bias`, optional `lm_head.weight` (absent = tied to `wte`). Matrices use PyTorch `nn.Linear` layout `[out, in]`. Every `.bias` is optional (absent = zero). Unknown, duplicate or missing required tensors refuse the file.
+  - Per-tensor `dtype`: `f32`, or `int8` for matrices only — one signed byte per value plus one float32 scale per row at `scale_offset`, `w = q × scale[row]`.
+  - `vocab`: one entry per token, each a single code point or one of `<bos>`, `<sep>`, `<eos>`, `<unk>` (required) and `<pad>`; no duplicates; length must equal `vocab_size`. The v1 alphabet is `MicroAlphabet.V1` (192 symbols).
+  - NaN/infinite values, out-of-range offsets, wrong shapes and a `tools_hash` different from the app's refuse the file.
 - The app imports `.jmm` files through the document picker into app-private storage (same pattern as `LocalModelFileStore`), records SHA-256 and refuses files whose `tools_hash` does not match the app.
 - No `.jmm` file is committed to this repository; small test fixtures with random weights may be generated in tests.
 
@@ -262,6 +269,7 @@ header: { "name": "phone-info", "version": "2026.12.1", "arch": {...}, "vocab": 
 
 - `core/.../micro/MicroGptRuntime.kt`: pure Kotlin forward pass (embedding, attention with KV cache, MLP, LayerNorm, softmax), `FloatArray` maths, no dependencies, so it is unit-tested on the JVM.
 - **Golden test:** the training export script writes a tiny model plus input/expected-logits fixture; the Kotlin test must match PyTorch logits to 1e-4. This proves the runtime is correct before any real model is trusted.
+  - Implemented in P4 with an independent PyTorch reference (`core/src/test/resources/micro/golden_reference.py`, test tooling, not training code): weights come from an integer hash re-implemented in Kotlin, so no weights are committed; only expected logits (`golden_logits.json`). The P5 export must additionally emit its own fixture for each trained model.
 - Runs on a background dispatcher; one inference at a time; cancellable between tokens.
 - Performance targets on the target phone: load < 100 ms, generate a 40-character tool call < 50 ms (int8). Logged as numbers only (`JarvisPerf event=micro_generate model=phone-info chars=… ms=…`).
 
