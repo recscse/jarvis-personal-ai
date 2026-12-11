@@ -19,7 +19,8 @@ enum class StepStatus {
     FAILED, SKIPPED, CANCELLED, OUTCOME_UNKNOWN
 }
 
-enum class StepType { READ_SOURCE, RETRIEVE_PASSAGES, RESEARCH, SYNTHESIZE, VERIFY_CITATIONS }
+/** Persisted by name; adding a value needs no Room migration. */
+enum class StepType { READ_SOURCE, RETRIEVE_PASSAGES, RESEARCH, SYNTHESIZE, VERIFY_CITATIONS, INVOKE_TOOL }
 
 data class Task(
     val id: TaskId,

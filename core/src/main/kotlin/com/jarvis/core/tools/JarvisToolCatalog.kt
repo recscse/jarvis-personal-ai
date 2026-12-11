@@ -42,6 +42,7 @@ object JarvisToolCatalog {
             requiredAndroidPermissions = setOf("android.permission.READ_CALENDAR"),
             replyTemplates = mapOf(
                 "ok" to "You have {count} events {day}. First: {first}.",
+                "ok_one" to "You have one event {day}: {first}.",
                 "ok_none" to "You have nothing on your calendar {day}.",
                 "locked" to "You have {count} events {day}. Unlock your phone for details."
             )

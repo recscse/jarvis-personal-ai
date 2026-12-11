@@ -5,6 +5,12 @@ import com.jarvis.core.domain.*
 import com.jarvis.core.execution.ExecutionJournal
 import com.jarvis.core.orchestration.CentralTaskEntry
 import com.jarvis.core.orchestration.CentralTaskEntryResult
+import com.jarvis.core.orchestration.ToolBinding
+import com.jarvis.core.execution.CapabilityExecutor
+import com.jarvis.core.execution.PostconditionVerifier
+import com.jarvis.core.routing.RuleRouter
+import com.jarvis.core.routing.TurnRouter
+import com.jarvis.core.tools.JarvisToolCatalog
 import com.jarvis.core.ports.TaskRepository
 import java.time.Instant
 import kotlin.coroutines.Continuation
@@ -86,6 +92,144 @@ class CentralTaskEntryTest {
         assertIs<IllegalArgumentException>(failure)
         assertEquals(0, repository.taskCount)
     }
+
+    @Test
+    fun phoneToolTurnIsDurableVerifiedAndAnsweredWithoutTheModel() = runSuspend {
+        val repository = InMemoryTaskRepository()
+        val journal = InMemoryExecutionJournal(repository)
+        val entry = toolEntry(repository, journal, batteryBinding(percent = "64"), conversation = failingConversation())
+
+        assertTrue(entry.routesToTool("battery kitni hai"))
+        val completed = assertIs<CentralTaskEntryResult.Completed>(entry.submit("battery kitni hai"))
+
+        assertEquals("Battery is at 64 percent.", completed.answer)
+        assertEquals("get_battery", completed.toolName)
+        assertEquals(TaskStatus.COMPLETED_VERIFIED, repository.find(completed.taskId)?.status)
+        val step = repository.loadLatestPlan(completed.taskId)!!.steps.single()
+        assertEquals(StepType.INVOKE_TOOL, step.type)
+        assertEquals(StepStatus.VERIFIED, step.status)
+        assertEquals(1, journal.dispatchCount)
+        assertEquals(1, journal.resultCount)
+    }
+
+    @Test
+    fun unverifiedToolResultIsNotReportedAsSuccess() = runSuspend {
+        val repository = InMemoryTaskRepository()
+        val entry = toolEntry(repository, InMemoryExecutionJournal(repository), batteryBinding(percent = "640"))
+
+        val result = assertIs<CentralTaskEntryResult.NotCompleted>(entry.submit("what's my battery"))
+
+        assertEquals("Sorry, I couldn't do that.", result.message)
+        assertEquals("get_battery", result.toolName)
+        assertTrue(repository.find(result.taskId)?.status != TaskStatus.COMPLETED_VERIFIED)
+    }
+
+    @Test
+    fun toolExceptionsBecomeFailedTurnsNotCrashes() = runSuspend {
+        val repository = InMemoryTaskRepository()
+        val binding = ToolBinding(
+            spec = JarvisToolCatalog.v1().find("get_battery")!!,
+            executor = CapabilityExecutor { _, _, _ -> throw IllegalStateException("battery service down") },
+            verifier = PostconditionVerifier { _, _ -> error("must not verify a failed execution") }
+        )
+        val entry = toolEntry(repository, InMemoryExecutionJournal(repository), binding)
+
+        val result = assertIs<CentralTaskEntryResult.NotCompleted>(entry.submit("battery"))
+        assertEquals("Sorry, I couldn't do that.", result.message)
+    }
+
+    @Test
+    fun missingPermissionStopsBeforeAnyTaskIsCreated() = runSuspend {
+        val repository = InMemoryTaskRepository()
+        val journal = InMemoryExecutionJournal(repository)
+        val binding = ToolBinding(
+            spec = JarvisToolCatalog.v1().find("get_today_events")!!,
+            executor = CapabilityExecutor { _, _, _ -> error("must not execute") },
+            verifier = PostconditionVerifier { _, _ -> error("must not verify") },
+            missingPermissions = { setOf("android.permission.READ_CALENDAR") }
+        )
+        val entry = toolEntry(repository, journal, binding)
+
+        val result = assertIs<CentralTaskEntryResult.PermissionRequired>(entry.submit("what's on my calendar today"))
+        assertEquals(setOf("android.permission.READ_CALENDAR"), result.permissions)
+        assertEquals(0, journal.dispatchCount)
+    }
+
+    @Test
+    fun personalToolResultsAreRedactedWhileLocked() = runSuspend {
+        val repository = InMemoryTaskRepository()
+        val binding = ToolBinding(
+            spec = JarvisToolCatalog.v1().find("get_today_events")!!,
+            executor = CapabilityExecutor { proposal, _, _ ->
+                ExecutionResult(
+                    ExecutionId("x"), ExecutionStatus.SUCCEEDED, SideEffectState.NOT_STARTED,
+                    mapOf("count" to "2", "day" to proposal.arguments.getValue("day"), "first" to "Doctor at 10")
+                )
+            },
+            verifier = PostconditionVerifier { proposal, _ ->
+                VerificationResult(VerificationStatus.VERIFIED, proposal.expectedPostcondition, listOf("query ok"), emptySet(), "ok")
+            }
+        )
+        val entry = CentralTaskEntry(
+            repository = repository, journal = InMemoryExecutionJournal(repository), conversation = failingConversation(),
+            now = { Instant.EPOCH }, newId = sequenceIds(),
+            toolRouter = TurnRouter(listOf(RuleRouter(JarvisToolCatalog.v1()))), toolBindings = listOf(binding),
+            isDeviceLocked = { true }
+        )
+
+        val completed = assertIs<CentralTaskEntryResult.Completed>(entry.submit("kal ka schedule kya hai"))
+        assertEquals("You have 2 events tomorrow. Unlock your phone for details.", completed.answer)
+    }
+
+    @Test
+    fun unboundToolsAndOrdinaryQuestionsStillReachTheConversationModel() = runSuspend {
+        val repository = InMemoryTaskRepository()
+        val entry = toolEntry(repository, InMemoryExecutionJournal(repository), batteryBinding("50"), conversation("Model reply."))
+
+        assertTrue(!entry.routesToTool("what's the time"))
+        val timeTurn = assertIs<CentralTaskEntryResult.Completed>(entry.submit("what's the time"))
+        assertEquals("Model reply.", timeTurn.answer)
+        assertEquals(null, timeTurn.toolName)
+        val chat = assertIs<CentralTaskEntryResult.Completed>(entry.submit("how does a battery work?"))
+        assertEquals("Model reply.", chat.answer)
+    }
+
+    private fun toolEntry(
+        repository: InMemoryTaskRepository,
+        journal: InMemoryExecutionJournal,
+        binding: ToolBinding,
+        conversation: ConversationOrchestrator = failingConversation()
+    ) = CentralTaskEntry(
+        repository = repository,
+        journal = journal,
+        conversation = conversation,
+        now = { Instant.EPOCH },
+        newId = sequenceIds(),
+        toolRouter = TurnRouter(listOf(RuleRouter(JarvisToolCatalog.v1().only(setOf(binding.spec.modelName))))),
+        toolBindings = listOf(binding)
+    )
+
+    private fun batteryBinding(percent: String) = ToolBinding(
+        spec = JarvisToolCatalog.v1().find("get_battery")!!,
+        executor = CapabilityExecutor { _, _, _ ->
+            ExecutionResult(ExecutionId("battery"), ExecutionStatus.SUCCEEDED, SideEffectState.NOT_STARTED, mapOf("percent" to percent))
+        },
+        verifier = PostconditionVerifier { proposal, result ->
+            val ok = result.output["percent"]?.toIntOrNull() in 0..100
+            VerificationResult(
+                if (ok) VerificationStatus.VERIFIED else VerificationStatus.NOT_VERIFIED,
+                proposal.expectedPostcondition, emptyList(), emptySet(), "range check"
+            )
+        }
+    )
+
+    private fun failingConversation() = ConversationOrchestrator(
+        object : ConversationalModelGateway {
+            override suspend fun generate(prompt: String, onPartial: (String) -> Unit): String = error("no model loaded")
+            override suspend fun resetConversation() = Unit
+        },
+        ConversationEvidenceRetriever { emptyList() }
+    )
 
     private fun conversation(answer: String): ConversationOrchestrator {
         val model = object : ConversationalModelGateway {

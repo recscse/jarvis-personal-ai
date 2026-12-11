@@ -423,3 +423,23 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - Commands (JDK 21.0.13, Gradle wrapper 8.14.3): `./gradlew --no-daemon :core:exportToolSchema :core:test :app:assembleDebug`.
 - Results: VERIFIED locally — 114 core tests pass (88 existing + 26 new), 0 failures; app debug APK still builds. Nothing is wired into the app yet, so there is no device-visible change.
 - Next: P2 — Batch A phone-info executors/verifiers in `app`, `RuleRouter`, routing inside `CentralTaskEntry`.
+
+## 2026-12-11 — Spec phase P2: phone-information tools, rule router, tool turns in CentralTaskEntry
+
+- Selected task: `docs/SPECIALIST_MODELS_SPEC.md` phase P2 (owner request). Branch `feat/phone-info-tools-p2`, based on `feat/tool-contract-p1`.
+- Acceptance criteria (spec §11 P2): Batch A questions answered end-to-end through task → plan → journal → execute → verify in English/Hindi/Hinglish; non-matching input still reaches the conversation model; locked-tier redaction tested; tool turns work without a model loaded.
+- Core:
+  - `routing/TurnRouter.kt` — `RouteDecision`, `TurnRouterStage`, `TurnRouter`, `RoutingSettings` (validated fillers, 160-char rule limit), `RuleRouter` (whole-utterance matching after filler stripping; only tools in the given registry; required-argument gaps → Clarify), `normalizeUtterance`.
+  - `routing/DefaultToolRules.kt` — phrasing rules for the 7 phone-info tools in English, Hindi and Hinglish; calendar day extraction (tomorrow/kal/कल).
+  - `orchestration/CentralTaskEntry.kt` — optional router, `ToolBinding`s and lock-state provider; one shared single-step task helper now used by both conversation and tool turns (conversation messages unchanged); new results `PermissionRequired` and `Clarification` (no task created, nothing runs); `Completed`/`NotCompleted` carry `toolName`; `routesToTool()`; tool failures reply with the composer's safe text; approval-requiring tools cannot run (no approval UI yet).
+  - `domain/Task.kt` — `StepType.INVOKE_TOOL` (persisted by name; no Room migration).
+  - Catalogue: singular `ok_one` reply for calendar (replies are not in the export; tools_hash unchanged).
+- App:
+  - `tools/PhoneInfoTools.kt` — executors and independent range/plausibility verifiers for get_time, get_date, get_battery, get_storage, get_network, get_next_alarm, get_today_events (READ_CALENDAR checked before any task; titles capped and never logged; the Room journal does not persist tool output — checked).
+  - `MainActivity.kt` — router + bindings wired; tool turns run without a loaded model and never set `modelBusy` (only the model runtime clears it); replies labelled "Phone information · read from Android and verified"; permission request and clarification handling; voice button usable without a model.
+  - Manifest: `ACCESS_NETWORK_STATE` (normal; no INTERNET permission), `READ_CALENDAR` (runtime, requested on first calendar question).
+- Tests: 15 new (rule router 9 incl. negatives such as "how does a lithium battery work", "what time is it in London", "kal ke liye ek short plan banao"; entry 6: durable verified tool turn without model, unverified value not reported as success, executor exception → failed turn, missing permission → no task/no dispatch, locked redaction, unbound/conversational fallback).
+- Commands (JDK 21.0.13, Gradle wrapper 8.14.3, SDK 35): `./gradlew --no-daemon :core:test :app:assembleDebug :app:lintDebug`.
+- Results: VERIFIED locally — 129 core tests pass, 0 failures; debug APK builds; lint 0 errors, no warnings in new files.
+- NOT VERIFIED: everything on the phone (no device attached) — see the P2 checklist in `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md`. Hosted CI for this branch not yet run.
+- Next: P3 — phone-control tools (open_app, set_alarm, set_timer, torch, open_settings) with clarify flow and app-name resolver.
