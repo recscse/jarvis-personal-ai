@@ -3,8 +3,12 @@ package com.jarvis.app
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.content.Intent
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,6 +45,8 @@ import com.jarvis.app.voice.VoiceSettings
 import com.jarvis.app.model.LiteRtLocalConversationRuntime
 import com.jarvis.app.model.LocalModelFileStore
 import com.jarvis.app.voice.OnDeviceVoiceController
+import com.jarvis.app.voice.WakeWordCoordinator
+import com.jarvis.app.voice.WakeWordService
 import com.jarvis.core.voice.VoiceSearchResponseFormatter
 import com.jarvis.core.documents.PassageSearchResult
 import com.jarvis.core.documents.PassageSearchService
@@ -70,6 +76,11 @@ private const val TOOL_REQUESTED_LABEL = "Request sent to Android · result not 
 
 private const val SETTINGS_PREFS = "jarvis_settings"
 private const val KEY_USE_GPU = "use_gpu"
+private const val KEY_WAKE_WORD = "wake_word_enabled"
+/** Time given to the wake-word recogniser to release the microphone before the app starts its own session. */
+private const val MICROPHONE_HANDOFF_MILLIS = 400L
+/** How long a wake heard while the model is still loading waits for it. */
+private const val DEFERRED_WAKE_TIMEOUT_MILLIS = 30_000L
 
 class MainActivity : ComponentActivity() {
     private lateinit var documentImport: DocumentImportUseCase
@@ -101,11 +112,19 @@ class MainActivity : ComponentActivity() {
     private var taskEntryBusy by mutableStateOf(false)
     private var chatTranscript by mutableStateOf(emptyList<ChatEntry>())
     private var chatSources by mutableStateOf(emptyList<ConversationEvidence>())
-    private var speakWhenComplete = false
+    private var speakWhenComplete by mutableStateOf(false)
     private val voiceSettings = VoiceSettings()
     private var conversationMode by mutableStateOf(false)
     private var silentTurns = 0
     private var useGpu by mutableStateOf(false)
+    /** True from a voice request until the recogniser reports back, so wake listening releases the microphone first. */
+    private var voiceStarting by mutableStateOf(false)
+    private var wakeWordEnabled by mutableStateOf(false)
+    private var wakeServiceState by mutableStateOf(WakeWordCoordinator.ServiceState.STOPPED)
+    private var wakeStatus by mutableStateOf("")
+    private var canOpenFromBackground by mutableStateOf(false)
+    /** A wake heard while the model was still loading; handled once it is ready. */
+    private var deferredWake by mutableStateOf<WakeWordCoordinator.WakeRequest?>(null)
 
     private val documentPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) {
@@ -163,8 +182,17 @@ class MainActivity : ComponentActivity() {
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startVoiceListening()
         else {
+            voiceStarting = false
             voiceStatus = "Microphone permission was denied. Voice search is unavailable until permission is granted."
             conversationMode = false
+        }
+    }
+
+    private val wakeWordPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (hasWakeWordPermissions()) changeWakeWord(true)
+        else {
+            wakeWordEnabled = false
+            wakeStatus = "The wake word needs microphone access and a visible notification while it listens. Both permissions are required."
         }
     }
 
@@ -188,6 +216,10 @@ class MainActivity : ComponentActivity() {
                     modelStatus = status
                     modelReady = ready
                     modelBusy = busy
+                    deferredWake?.let { pending ->
+                        if (ready && !busy) { deferredWake = null; handleWake(pending) }
+                        else if (!ready && !busy) { deferredWake = null; voiceStatus = "JARVIS heard you, but the local model could not load." }
+                    }
                 }
             },
             onComplete = { answer ->
@@ -245,12 +277,14 @@ class MainActivity : ComponentActivity() {
             context = applicationContext,
             onStatus = { status ->
                 runOnUiThread {
+                    if (status.startsWith("Listening")) voiceStarting = false
                     voiceStatus = status
                     voiceListening = status.startsWith("Listening") || status.startsWith("Processing speech")
                     voiceSpeaking = status == "Speaking…"
                 }
             },
             onTranscript = { transcript ->
+                voiceStarting = false
                 searchQuery = transcript
                 voiceListening = false
                 voiceStatus = "Heard: $transcript"
@@ -263,6 +297,7 @@ class MainActivity : ComponentActivity() {
             },
             onError = { message ->
                 runOnUiThread {
+                    voiceStarting = false
                     voiceListening = false
                     voiceSpeaking = false
                     voiceStatus = message
@@ -273,8 +308,116 @@ class MainActivity : ComponentActivity() {
             onSpeechFinished = { runOnUiThread { continueConversation() } },
             onNoSpeech = { message -> runOnUiThread { handleNoSpeech(message) } }
         )
+        wakeWordEnabled = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).getBoolean(KEY_WAKE_WORD, false)
+        observeWakeWord()
         enableEdgeToEdge()
         setContent { JarvisHome() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        WakeWordCoordinator.setUiVisible(true)
+        canOpenFromBackground = Settings.canDrawOverlays(this)
+        if (wakeWordEnabled) {
+            // A microphone foreground service may only be started while the app is visible.
+            if (hasWakeWordPermissions()) WakeWordService.start(this)
+            else { wakeWordEnabled = false; persistWakeWord(false) }
+        }
+        WakeWordCoordinator.consumePendingWake()?.let { handleWake(it) }
+    }
+
+    private fun observeWakeWord() {
+        lifecycleScope.launch {
+            WakeWordCoordinator.serviceState.collect { state ->
+                wakeServiceState = state
+                if ((state == WakeWordCoordinator.ServiceState.FAILED || state == WakeWordCoordinator.ServiceState.USER_STOPPED) &&
+                    wakeWordEnabled
+                ) {
+                    wakeWordEnabled = false
+                    persistWakeWord(false)
+                }
+            }
+        }
+        lifecycleScope.launch { WakeWordCoordinator.statusText.collect { wakeStatus = it } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                WakeWordCoordinator.wakeRequests.collect { handleWake(it) }
+            }
+        }
+        // Wake listening must not compete with JARVIS's own listening or hear its own spoken reply.
+        // This collector is the only writer of the coordinator's voice flag, so the two can never drift apart.
+        lifecycleScope.launch {
+            snapshotFlow {
+                conversationMode || voiceStarting || voiceListening || voiceSpeaking || deferredWake != null ||
+                    (speakWhenComplete && (modelBusy || taskEntryBusy))
+            }.collect { active -> WakeWordCoordinator.setForegroundVoiceActive(active) }
+        }
+    }
+
+    /** Responds to "Hey JARVIS": a command spoken with the name is answered at once; otherwise a conversation starts. */
+    private fun handleWake(request: WakeWordCoordinator.WakeRequest) {
+        if (conversationMode || voiceStarting || voiceListening || taskEntryBusy || (modelReady && modelBusy)) return
+        // Phone-tool commands ("Hey JARVIS, battery kitni hai") are answered from Android and need no model.
+        if (!modelReady && request.command.isNotBlank() && centralTaskEntry.routesToTool(request.command)) {
+            askJarvis(request.command, speakReply = true)
+            return
+        }
+        if (!modelReady) {
+            if (modelBusy) {
+                deferredWake = request
+                voiceStatus = "Heard you. Waiting for the local model to finish loading…"
+                window.decorView.postDelayed({
+                    if (deferredWake === request) { deferredWake = null; voiceStatus = "The local model did not finish loading in time." }
+                }, DEFERRED_WAKE_TIMEOUT_MILLIS)
+            } else {
+                voiceStatus = "JARVIS heard you, but no local model is loaded."
+                voiceController?.speak("Please load a local model first.")
+            }
+            return
+        }
+        if (request.command.isBlank()) {
+            startConversation()
+        } else {
+            conversationMode = true
+            silentTurns = 0
+            askJarvis(request.command, speakReply = true)
+        }
+    }
+
+    private fun hasWakeWordPermissions(): Boolean = requiredWakeWordPermissions().all {
+        checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requiredWakeWordPermissions(): Array<String> = buildList {
+        add(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+    }.toTypedArray()
+
+    private fun changeWakeWord(enabled: Boolean) {
+        if (enabled && !hasWakeWordPermissions()) {
+            wakeWordPermissions.launch(requiredWakeWordPermissions())
+            return
+        }
+        wakeWordEnabled = enabled
+        persistWakeWord(enabled)
+        if (enabled) {
+            WakeWordCoordinator.setServiceState(WakeWordCoordinator.ServiceState.STARTING, "Starting…")
+            WakeWordService.start(this)
+        } else {
+            WakeWordService.stop(this)
+        }
+    }
+
+    private fun persistWakeWord(enabled: Boolean) {
+        getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_WAKE_WORD, enabled).apply()
+    }
+
+    private fun requestOpenFromBackground() {
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        } catch (error: RuntimeException) {
+            wakeStatus = "Open Android settings › Apps › JARVIS › Display over other apps to allow this."
+        }
     }
 
     private fun startVoiceListening() {
@@ -282,7 +425,18 @@ class MainActivity : ComponentActivity() {
             microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
-        voiceController?.startListening()
+        // Setting voiceStarting makes the voice-activity collector take the microphone from wake listening;
+        // the wake recogniser then needs a moment to shut down before ours can start.
+        val wakeWasListening = WakeWordCoordinator.serviceState.value == WakeWordCoordinator.ServiceState.LISTENING
+        voiceStarting = true
+        if (wakeWasListening) {
+            window.decorView.postDelayed({
+                if (voiceStarting && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) voiceController?.startListening()
+                else voiceStarting = false
+            }, MICROPHONE_HANDOFF_MILLIS)
+        } else {
+            voiceController?.startListening()
+        }
     }
 
     /** Hands-free mode: JARVIS listens, answers aloud, then listens again until an end phrase, silence or Stop. */
@@ -319,6 +473,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNoSpeech(message: String) {
+        voiceStarting = false
         voiceListening = false
         voiceStatus = message
         if (!conversationMode) return
@@ -482,6 +637,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        WakeWordCoordinator.setUiVisible(false)
+        deferredWake = null
+        voiceStarting = false
         conversationMode = false
         voiceController?.cancelListening()
         voiceController?.stopSpeaking()
@@ -576,6 +734,24 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Text(voiceStatus, style = MaterialTheme.typography.bodySmall)
+                Text("Wake word", style = MaterialTheme.typography.titleMedium)
+                Button(onClick = { changeWakeWord(!wakeWordEnabled) }) {
+                    Text(if (wakeWordEnabled) "Stop listening for “Hey JARVIS”" else "Listen for “Hey JARVIS”")
+                }
+                Text(
+                    when {
+                        !wakeWordEnabled && (wakeServiceState == WakeWordCoordinator.ServiceState.FAILED ||
+                            wakeServiceState == WakeWordCoordinator.ServiceState.USER_STOPPED) -> wakeStatus
+                        !wakeWordEnabled -> "Off. When on, JARVIS listens on this device for its name and shows a notification while listening. No audio is recorded or stored. Continuous listening uses extra battery."
+                        wakeStatus.isNotBlank() -> wakeStatus
+                        else -> "Starting…"
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (wakeWordEnabled && !canOpenFromBackground) {
+                    Text("While JARVIS is in the background it can only show a “tap to talk” notification. Allow “display over other apps” to let it open by itself when called. It never opens over the lock screen.", style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { requestOpenFromBackground() }) { Text("Allow JARVIS to open when called") }
+                }
                 Text("Voice and text use the same local conversation model. Relevant passages are retrieved only from documents you imported. Phone questions (time, battery, storage, network, alarms, calendar) and simple phone commands (open an app, set an alarm or timer, torch, settings pages) run through JARVIS's checked tool path, not the language model; model output cannot execute phone actions.", style = MaterialTheme.typography.bodySmall)
                 if (chatTranscript.isNotEmpty()) {
                     Text("Conversation", style = MaterialTheme.typography.titleMedium)

@@ -33,7 +33,7 @@ The model only **proposes**. The deterministic control layer decides, executes a
 |---|---|---|---|
 | 1 | Activation | Push-to-talk button | **Built** |
 | | | Default-assistant entry (power-button long press, lock screen) | Planned |
-| | | Wake word ("Hey JARVIS") in a microphone foreground service | Planned (after foreground voice is reliable) |
+| | | Wake word ("Hey JARVIS") in a microphone foreground service | **Partial** — opt-in, on-device speech-recogniser loop; device-verified NOT yet; low-power engine pending D-009 |
 | 2 | Speech-to-text | Android on-device `SpeechRecognizer`, no network fallback | **Built** (device locale only) |
 | | | Optional Whisper-class model for Hinglish | Planned |
 | 3 | Brain (SLM) | LiteRT-LM runtime loading an owner-selected `.litertlm` model | **Built** (CPU; device-verified load pending) |

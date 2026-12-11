@@ -397,6 +397,23 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - NOT VERIFIED: multi-turn spoken conversation quality, Hindi/Hinglish recognition, GPU backend, battery over time.
 - Next: wake word "Hey JARVIS" (foreground service), then tool calling with first capabilities (open app, search imported files by voice), then OTP per D-004 once decided.
 
+## 2026-12-11 — "Hey JARVIS" wake word in a visible microphone foreground service
+
+- Selected task: the next voice milestone named in the previous entry and decision D-008 — listen for "Hey JARVIS" without a tap, through a visible microphone foreground service, on-device only, no audio stored, opt-in until battery is measured.
+- Acceptance criteria: (1) wake phrase detection is deterministic, configurable and unit-tested, including Hindi/Hinglish and false-wake cases; (2) listening runs only in a `microphone`-type foreground service with a persistent notification and a Stop action; (3) wake listening never competes with JARVIS's own recogniser or hears its spoken reply; (4) a command spoken with the name ("Hey JARVIS, what time is it") goes straight through `CentralTaskEntry`, a bare wake starts hands-free conversation; (5) never opens over the lock screen; (6) failure, permission removal, repeated recogniser errors and user stop turn the feature off visibly; (7) logs contain counts only.
+- Engine choice: the existing on-device Android `SpeechRecognizer` loop, matched by a pure-Kotlin `WakePhraseMatcher`. No new dependency, model file or download. This is battery-heavier than a dedicated keyword-spotting model; a low-power engine needs owner approval to bundle model weights (see pending D-009).
+- Changed:
+  - `core/.../voice/WakePhraseMatcher.kt` (new): `WakeWordSettings` (names incl. ASR misspellings and Devanagari, leading greetings, timing/back-off limits, validated) and `WakePhraseMatcher` (name must open the utterance after at most two greetings; returns the trailing command; checks all recogniser alternatives).
+  - `core/.../voice/WakePhraseMatcherTest.kt` (new, 11 tests).
+  - `app/.../voice/WakeWordService.kt` (new): microphone foreground service; restart loop with exponential error back-off and give-up; stale-callback session tokens; on wake hands off to the visible UI, else opens the app only with user-granted "display over other apps" access and an unlocked screen, else posts a "tap to talk" notification; resumes listening after a 30 s handoff timeout.
+  - `app/.../voice/WakeWordCoordinator.kt` (new): main-thread, in-process handoff; the wake command stays in memory only (not in an Intent extra).
+  - `MainActivity.kt`: wake toggle (requests microphone + notification permission), optional "open when called" permission, wake handling (deferred while the model is loading), single derived voice-activity flag that pauses wake listening while JARVIS listens, thinks about a spoken turn or speaks.
+  - `AndroidManifest.xml`: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS`, `SYSTEM_ALERT_WINDOW` (user-granted only), service declaration, `launchMode="singleTask"` so a wake never creates a second activity (which would load a second model).
+- Commands (JDK 21.0.13 Corretto, Gradle wrapper 8.14.3, Android SDK 35): `./gradlew --no-daemon :core:test :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug`; `git diff --check`.
+- Results: VERIFIED locally — 99 core JUnit tests pass (88 existing + 11 new, 0 failures); debug APK and Room migration test APK compile; Android lint 0 errors (remaining warnings are pre-existing or KTX style); diff check clean. A lint `InlinedApi` warning for the microphone service type was fixed (gate on API 30).
+- NOT VERIFIED: anything on the phone — no device was attached in this session. Still to test on the vivo V2334: wake recognition rate and false wakes in quiet/noisy rooms, English/Hindi/Hinglish wake phrases, recogniser start beeps, microphone handoff timing (400 ms), behaviour with the screen off and under Vivo background restrictions, opening from background with overlay access on Android 16, lock-screen notification-only path, battery drain per hour. Hosted CI for this branch not yet run.
+- Next: run the wake-word device checklist in `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md` and record battery per hour; then tool-call schema export from capability manifests and the first real capability (open app / search imported files by voice).
+
 ## 2026-12-11 — Specification: tools, routing and owner-trained phone micro-models
 
 - Selected task: owner asked for a complete build spec for small self-trained models that run the phone and answer questions about it, alongside the Qwen brain.
