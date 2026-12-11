@@ -13,6 +13,7 @@ Before making changes, read:
 6. `docs/DECISIONS.md` — decided and **pending** owner decisions. Never implement anything that depends on a pending decision.
 7. `docs/LOCAL_MODEL_RUNTIME.md` when touching model inference, conversation or voice; `docs/MODEL_TRAINING.md` when touching model selection, tool schemas, evaluation or voice models.
 8. `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md` before claiming anything works on the phone.
+9. `docs/SPECIALIST_MODELS_SPEC.md` when touching tools/capabilities, turn routing, phone-control or phone-info features, or the owner-trained micro-models.
 
 When the Notion connector is available, read the private JARVIS project page: https://app.notion.com/430f64d7cc6281aab534e226cae23687. Do not depend on chat history or ask the owner to repeat context. If Notion is unavailable, continue from the repository handoff.
 
@@ -63,7 +64,7 @@ Acceptance criteria implemented; tests added and passing in the available enviro
 The Android CI gate is implemented and has passed on the merged main commit (run 48513517294). Do not keep it as the next product milestone. Room/device hardening remains required, but it must proceed alongside delivery of the actual assistant experience rather than blocking it.
 
 1. **Central task entry (active feature branch):** route both text and push-to-talk voice through one durable task entry point. Reuse `TaskOrchestrator`, `PipelineStepRunner`, `ActionExecutionPipeline`, `RoomTaskRepository` and `RoomExecutionJournal`. The current slice journals local conversational response generation; it does not grant model tool access or claim phone actions.
-2. **Structured intent and planning:** add model-backed, schema-validated intent understanding and bounded plan generation. Distinguish conversation, knowledge/research and actionable goals; preserve clarification when intent or required arguments are uncertain.
+2. **Structured intent and planning:** add model-backed, schema-validated intent understanding and bounded plan generation. The build order for tools, routing and the owner-trained phone micro-models is specified in `docs/SPECIALIST_MODELS_SPEC.md` §11 (P1 tool contract → P2 phone-info tools + rule router → P3 phone-control tools → P4–P6 micro-models). Distinguish conversation, knowledge/research and actionable goals; preserve clarification when intent or required arguments are uncertain.
 3. **First real capability vertical slice:** implement one useful, low-risk registered capability end-to-end (prefer selected-document search/inspection or another already-supported local operation). Include manifest, typed arguments, authorization, execution journal, safe cancellation/recovery, independent postcondition verification and visible task progress.
 4. **Voice interaction completion:** connect voice and text to the same task lifecycle; add turn status, clarification, interruption/cancellation and spoken verified outcomes. Test English, Hindi and Hinglish on the target device. Keep push-to-talk as the initial activation mode.
 5. **Android device validation and Room correctness:** install on Vivo T3 5G; verify model import/inference, ASR/TTS, lifecycle, document permissions and task persistence. Add Room schema/migration tests for every supported version transition.

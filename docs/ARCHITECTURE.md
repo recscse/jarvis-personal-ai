@@ -37,6 +37,7 @@ The model only **proposes**. The deterministic control layer decides, executes a
 | 2 | Speech-to-text | Android on-device `SpeechRecognizer`, no network fallback | **Built** (device locale only) |
 | | | Optional Whisper-class model for Hinglish | Planned |
 | 3 | Brain (SLM) | LiteRT-LM runtime loading an owner-selected `.litertlm` model | **Built** (CPU; device-verified load pending) |
+| | | Turn router (rules first, optional trained classifier) and owner-trained phone-control / phone-info micro-models in pure Kotlin | Planned — `docs/SPECIALIST_MODELS_SPEC.md` (D-010) |
 | | | Structured intent + tool-call JSON with strict schema validation | Planned (priority 2) |
 | | | Optional larger model on the paired laptop for hard reasoning | Planned |
 | 4 | Control layer | `TaskOrchestrator`, `ActionExecutionPipeline`, approval gate, execution journal, verification | **Built** |

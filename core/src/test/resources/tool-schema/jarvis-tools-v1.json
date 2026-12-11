@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "tools_hash": "1c9fbce0c04fd1c733784a07b8b1e6af4e215a781a3101b3d3212c2d6194bd0d",
+  "tools": [
+    {"name":"get_battery","domain":"PHONE_INFO","version":1,"description":"Battery level and whether the phone is charging.","requires_approval":false,"args":[]},
+    {"name":"get_date","domain":"PHONE_INFO","version":1,"description":"Today's date and weekday.","requires_approval":false,"args":[]},
+    {"name":"get_network","domain":"PHONE_INFO","version":1,"description":"Whether the phone is on Wi-Fi, mobile data or offline.","requires_approval":false,"args":[]},
+    {"name":"get_next_alarm","domain":"PHONE_INFO","version":1,"description":"Time of the next alarm set on the phone.","requires_approval":false,"args":[]},
+    {"name":"get_storage","domain":"PHONE_INFO","version":1,"description":"Free and total internal storage.","requires_approval":false,"args":[]},
+    {"name":"get_time","domain":"PHONE_INFO","version":1,"description":"Current local time on the phone.","requires_approval":false,"args":[]},
+    {"name":"get_today_events","domain":"PHONE_INFO","version":1,"description":"Calendar events for today or tomorrow.","requires_approval":false,"args":[{"name":"day","type":"ENUM","required":false,"description":"which day","values":["today","tomorrow"]}]},
+    {"name":"open_app","domain":"PHONE_CONTROL","version":1,"description":"Open an installed app by name.","requires_approval":false,"args":[{"name":"app","type":"APP_NAME","required":true,"description":"the app name as spoken","max_length":48}]},
+    {"name":"open_settings","domain":"PHONE_CONTROL","version":1,"description":"Open a page of the phone's settings.","requires_approval":false,"args":[{"name":"page","type":"ENUM","required":true,"description":"settings page","values":["wifi","bluetooth","display","sound","battery","apps"]}]},
+    {"name":"set_alarm","domain":"PHONE_CONTROL","version":1,"description":"Set an alarm in the phone's clock app.","requires_approval":false,"args":[{"name":"time","type":"TIME_OF_DAY","required":true,"description":"alarm time as HH:mm, 24-hour"},{"name":"label","type":"STRING","required":false,"description":"short alarm label","max_length":40}]},
+    {"name":"set_timer","domain":"PHONE_CONTROL","version":1,"description":"Start a countdown timer in the phone's clock app.","requires_approval":false,"args":[{"name":"seconds","type":"DURATION_SECONDS","required":true,"description":"timer length in seconds","min":1,"max":86400}]},
+    {"name":"torch","domain":"PHONE_CONTROL","version":1,"description":"Turn the torch (flashlight) on or off.","requires_approval":false,"args":[{"name":"on","type":"BOOLEAN","required":true,"description":"true to turn on, false to turn off"}]}
+  ]
+}

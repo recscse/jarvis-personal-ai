@@ -413,3 +413,30 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - Results: VERIFIED locally — 99 core JUnit tests pass (88 existing + 11 new, 0 failures); debug APK and Room migration test APK compile; Android lint 0 errors (remaining warnings are pre-existing or KTX style); diff check clean. A lint `InlinedApi` warning for the microphone service type was fixed (gate on API 30).
 - NOT VERIFIED: anything on the phone — no device was attached in this session. Still to test on the vivo V2334: wake recognition rate and false wakes in quiet/noisy rooms, English/Hindi/Hinglish wake phrases, recogniser start beeps, microphone handoff timing (400 ms), behaviour with the screen off and under Vivo background restrictions, opening from background with overlay access on Android 16, lock-screen notification-only path, battery drain per hour. Hosted CI for this branch not yet run.
 - Next: run the wake-word device checklist in `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md` and record battery per hour; then tool-call schema export from capability manifests and the first real capability (open app / search imported files by voice).
+
+## 2026-12-11 — Specification: tools, routing and owner-trained phone micro-models
+
+- Selected task: owner asked for a complete build spec for small self-trained models that run the phone and answer questions about it, alongside the Qwen brain.
+- Added `docs/SPECIALIST_MODELS_SPEC.md`: turn flow; `ToolSpec`/`ArgSpec` extension of `CapabilityManifest`; tool-schema export as the single source of the tool list; tool-call wire format and strict parser; v1 tool catalogue (Batch A phone info: time, date, battery, storage, network, next alarm, today's events; Batch B phone control: open app, alarm, timer, torch, settings pages) with executors, independent verification levels, lock tiers and replies; rule-first router; microGPT architecture (char-level incl. Devanagari, ~0.85 M params), `.jmm` weights format, pure-Kotlin runtime with golden-logits test; synthetic data generation, owner-written blind held-out set, training/eval scripts and adoption thresholds; privacy rules; phased delivery P1–P8.
+- Decisions: D-010 (decided, owner direction) and D-011 (pending: training code location). Note: D-009 is defined on branch `feat/wake-word-foreground-service`; both branches append to `docs/DECISIONS.md`, so the second merge needs a trivial conflict resolution.
+- Updated: `AGENTS.md` (reading list, priority 2 pointer), `docs/ARCHITECTURE.md`, `docs/MODEL_TRAINING.md`, `docs/IMPLEMENTATION_PLAN.md`.
+- Verification: documentation only; no code changed. `git diff --check` clean.
+- Next: spec phase P1 (tool contract, parser, schema export) on a focused branch.
+
+## 2026-12-11 — Spec phase P1: tool contract, strict parser, schema export, reply composer
+
+- Selected task: `docs/SPECIALIST_MODELS_SPEC.md` phase P1 (owner request). Branch `feat/tool-contract-p1`, based on `docs/specialist-models-spec`.
+- Acceptance criteria (spec §11 P1): parser rejects every malformed case in a table-driven test; export deterministic and checked against a committed golden file; manifest/spec consistency enforced; a parsed call runs through the existing `ActionExecutionPipeline`.
+- Added in `core/src/main/kotlin/com/jarvis/core/tools/`:
+  - `ToolSpec.kt` — `ArgSpec`, `ArgType`, `ToolDomain`, `LockTier`, `ToolSpec` with invariants (manifest args = declared args, required set matches, consequential ⇒ approval, name formats, `ok`/`requested` template present).
+  - `ToolRegistry.kt` — unique names/IDs, `asCapabilityRegistry()` for the pipeline, `only()` to expose just tools that have executors; `ToolCall` (Invoke / RouteToConversation / Clarify); `toActionProposal()`.
+  - `ToolCallParser.kt` — strict wire-format parser with a dependency-free JSON reader (objects, strings, integers, booleans; no arrays/null/fractions/duplicate keys/deep nesting/trailing text; ASCII digits only), per-type argument normalisation (`6:05` → `06:05`), rejection reason codes for numbers-only logging.
+  - `ToolSchemaExporter.kt` — deterministic export + `tools_hash` (SHA-256 of canonical tools array); excludes replies, permissions and postconditions.
+  - `ReplyComposer.kt` — replies from verified results only; INCONCLUSIVE never uses the success template; PERSONAL tools use the locked template while locked; missing placeholders degrade to safe generic lines.
+  - `JarvisToolCatalog.kt` — v1 declarations (7 phone-info, 5 phone-control tools). Declared ≠ callable: no executors exist yet.
+- `core/build.gradle.kts`: `exportToolSchema` task → `core/build/tool-schema/jarvis-tools-v1.json`; golden copy committed in `core/src/test/resources/tool-schema/` (tools_hash `1c9fbce0…bd0d`).
+- Spec correction: clarify now carries the tool (`{"tool":"set_alarm","clarify":"time"}`); a bare `{"clarify":…}` could not say which tool needed the argument.
+- Tests: 26 new (parser 9, spec/catalogue 6, exporter 4, composer + pipeline integration 7).
+- Commands (JDK 21.0.13, Gradle wrapper 8.14.3): `./gradlew --no-daemon :core:exportToolSchema :core:test :app:assembleDebug`.
+- Results: VERIFIED locally — 114 core tests pass (88 existing + 26 new), 0 failures; app debug APK still builds. Nothing is wired into the app yet, so there is no device-visible change.
+- Next: P2 — Batch A phone-info executors/verifiers in `app`, `RuleRouter`, routing inside `CentralTaskEntry`.
