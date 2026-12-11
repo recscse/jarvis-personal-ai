@@ -396,3 +396,12 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - Decision D-008 recorded: owner prioritises always-on wake word.
 - NOT VERIFIED: multi-turn spoken conversation quality, Hindi/Hinglish recognition, GPU backend, battery over time.
 - Next: wake word "Hey JARVIS" (foreground service), then tool calling with first capabilities (open app, search imported files by voice), then OTP per D-004 once decided.
+
+## 2026-12-11 — Specification: tools, routing and owner-trained phone micro-models
+
+- Selected task: owner asked for a complete build spec for small self-trained models that run the phone and answer questions about it, alongside the Qwen brain.
+- Added `docs/SPECIALIST_MODELS_SPEC.md`: turn flow; `ToolSpec`/`ArgSpec` extension of `CapabilityManifest`; tool-schema export as the single source of the tool list; tool-call wire format and strict parser; v1 tool catalogue (Batch A phone info: time, date, battery, storage, network, next alarm, today's events; Batch B phone control: open app, alarm, timer, torch, settings pages) with executors, independent verification levels, lock tiers and replies; rule-first router; microGPT architecture (char-level incl. Devanagari, ~0.85 M params), `.jmm` weights format, pure-Kotlin runtime with golden-logits test; synthetic data generation, owner-written blind held-out set, training/eval scripts and adoption thresholds; privacy rules; phased delivery P1–P8.
+- Decisions: D-010 (decided, owner direction) and D-011 (pending: training code location). Note: D-009 is defined on branch `feat/wake-word-foreground-service`; both branches append to `docs/DECISIONS.md`, so the second merge needs a trivial conflict resolution.
+- Updated: `AGENTS.md` (reading list, priority 2 pointer), `docs/ARCHITECTURE.md`, `docs/MODEL_TRAINING.md`, `docs/IMPLEMENTATION_PLAN.md`.
+- Verification: documentation only; no code changed. `git diff --check` clean.
+- Next: spec phase P1 (tool contract, parser, schema export) on a focused branch.

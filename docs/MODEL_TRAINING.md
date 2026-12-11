@@ -12,6 +12,7 @@ Status: **the training pipeline is owner-run and outside this repository**. The 
 | Brain | Pretrained SLM + LoRA adapter | Yes (fine-tune) | Free Colab/Kaggle GPU (T4 16 GB) for ≤4B with QLoRA | 3–6 weeks |
 | Voice | Piper-class TTS fine-tuned on 1–2 h of consented recordings | Optional | Colab | 1–2 weeks (mostly recording) |
 | Speech-to-text | Android on-device recogniser now; Whisper-small fine-tune later | Optional, later | Colab | later |
+| Phone-control and phone-info specialists | microGPT-style ~1 M-parameter models trained from scratch on generated tool-call data | Yes | Laptop CPU or free Colab | Spec: `docs/SPECIALIST_MODELS_SPEC.md` §6–7 |
 | Memory embeddings | Small pretrained embedding model | No | — | — |
 
 Paid GPU rental is an owner decision; free tiers are sufficient for the first iterations.
