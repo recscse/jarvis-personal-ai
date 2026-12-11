@@ -52,6 +52,21 @@ Capture with `adb logcat -s JarvisWake:I JarvisVoice:I` (counts and codes only; 
 - [ ] Screen off for 30 minutes: does Vivo battery management keep the service alive? Record battery % per hour with wake listening on vs off.
 - [ ] Note whether the recogniser plays a start sound on every session.
 
+## Phone-information tools checklist (spec phase P2, added 2026-12-11, not yet device-verified)
+
+Works without a model loaded. Type or say each phrase; the reply must carry the label "Phone information · read from Android and verified" and be spoken for voice turns.
+
+- [ ] "what's the time" / "abhi kitne baje hain" / "समय क्या हुआ है" → matches the status bar clock (12/24-hour setting respected).
+- [ ] "what's today's date" / "aaj kaun sa din hai" → correct weekday and date.
+- [ ] "battery kitni hai" / "बैटरी कितनी है" → matches the status bar; plug in a charger and the reply adds "and charging".
+- [ ] "how much storage do I have left" → close to Settings › Storage.
+- [ ] "am I connected to the internet" with Wi-Fi, mobile data and aeroplane mode → "Wi-Fi" / "mobile data" / "not connected".
+- [ ] "when is my next alarm" with and without an alarm set in the Clock app.
+- [ ] "what's on my calendar today" first time → permission prompt; deny → clear message; allow and ask again → count and first event; one event uses the singular reply; "kal ka schedule kya hai" uses tomorrow.
+- [ ] With the phone locked (e.g. via the wake word later): calendar reply gives only the count.
+- [ ] "how does a battery work" and "what time is it in London" still go to the conversation model.
+- [ ] Reply latency from tap to text under 1 second.
+
 ## Device test record
 
 Record the handset's exact Android/Funtouch OS build, model file and SHA-256, runtime/library version, backend, test steps, raw measurements and observed failures. Do not infer GPU/NPU support from chipset specifications. Do not treat the 4,096-token heuristic as the model's actual context limit.

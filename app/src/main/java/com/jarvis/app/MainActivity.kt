@@ -60,9 +60,17 @@ import com.jarvis.core.conversation.ConversationEvidenceRetriever
 import com.jarvis.core.conversation.ConversationOrchestrator
 import com.jarvis.core.orchestration.CentralTaskEntry
 import com.jarvis.core.orchestration.CentralTaskEntryResult
+import com.jarvis.app.tools.PhoneInfoTools
+import com.jarvis.core.routing.RuleRouter
+import com.jarvis.core.routing.TurnRouter
+import com.jarvis.core.tools.JarvisToolCatalog
 import com.jarvis.core.conversation.toConversationEvidence
 
-private data class ChatEntry(val role: String, val text: String)
+/** [label] describes where an assistant reply came from (model output vs. verified phone data). */
+private data class ChatEntry(val role: String, val text: String, val label: String? = null)
+
+private const val MODEL_OUTPUT_LABEL = "Local model output · not independently fact-verified"
+private const val TOOL_OUTPUT_LABEL = "Phone information · read from Android and verified"
 
 private const val SETTINGS_PREFS = "jarvis_settings"
 private const val KEY_USE_GPU = "use_gpu"
@@ -164,6 +172,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val toolPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        modelStatus = if (results.values.all { it }) "Permission granted. Ask again and JARVIS will answer."
+        else "Permission was not granted, so JARVIS cannot answer that."
+    }
+
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startVoiceListening()
         else {
@@ -235,10 +248,18 @@ class MainActivity : ComponentActivity() {
             }
         )
         val taskDao = database.jarvisDao()
+        // Phone tools: only tools with an executor on this device are routable (SPECIALIST_MODELS_SPEC §4.1, phase P2).
+        val toolCatalog = JarvisToolCatalog.v1()
+        val phoneInfoTools = PhoneInfoTools(applicationContext, toolCatalog)
+        val toolBindings = phoneInfoTools.bindings()
+        val callableTools = toolCatalog.only(toolBindings.map { it.spec.modelName }.toSet())
         centralTaskEntry = CentralTaskEntry(
             repository = com.jarvis.app.data.RoomTaskRepository(taskDao),
             journal = com.jarvis.app.data.RoomExecutionJournal(taskDao),
-            conversation = conversationOrchestrator
+            conversation = conversationOrchestrator,
+            toolRouter = TurnRouter(listOf(RuleRouter(callableTools))),
+            toolBindings = toolBindings,
+            isDeviceLocked = phoneInfoTools::isDeviceLocked
         )
         modelFileStore.savedModel()?.let { savedModel ->
             modelFileName = modelFileStore.savedModelDisplayName() ?: savedModel.name
@@ -334,6 +355,11 @@ class MainActivity : ComponentActivity() {
     /** Responds to "Hey JARVIS": a command spoken with the name is answered at once; otherwise a conversation starts. */
     private fun handleWake(request: WakeWordCoordinator.WakeRequest) {
         if (conversationMode || voiceStarting || voiceListening || taskEntryBusy || (modelReady && modelBusy)) return
+        // Phone-tool commands ("Hey JARVIS, battery kitni hai") are answered from Android and need no model.
+        if (!modelReady && request.command.isNotBlank() && centralTaskEntry.routesToTool(request.command)) {
+            askJarvis(request.command, speakReply = true)
+            return
+        }
         if (!modelReady) {
             if (modelBusy) {
                 deferredWake = request
@@ -467,22 +493,28 @@ class MainActivity : ComponentActivity() {
     private fun askJarvis(message: String, speakReply: Boolean = false) {
         val question = message.trim()
         if (question.isBlank()) return
-        if (!modelReady) {
+        // Phone tools answer without the conversation model, so they work before a model is loaded.
+        val toolTurn = centralTaskEntry.routesToTool(question)
+        if (!toolTurn && !modelReady) {
             modelStatus = "Load a local .litertlm model before starting a conversation."
             conversationMode = false
             if (speakReply) voiceController?.speak(modelStatus)
             return
         }
-        if (modelBusy || taskEntryBusy) {
+        if (taskEntryBusy || (!toolTurn && modelBusy)) {
             modelStatus = "JARVIS is still completing the previous task."
             return
         }
-        speakWhenComplete = speakReply
-        modelBusy = true
+        // Only the model runtime clears modelBusy, so a tool turn must not set it.
+        speakWhenComplete = speakReply && !toolTurn
+        if (!toolTurn) modelBusy = true
         taskEntryBusy = true
-        modelStatus = "JARVIS is recording this turn and preparing its response…"
+        modelStatus = if (toolTurn) "Checking your phone…" else "JARVIS is recording this turn and preparing its response…"
         chatSources = emptyList()
         chatTranscript = chatTranscript + listOf(ChatEntry("You", question), ChatEntry("JARVIS", ""))
+        fun speakNow(text: String) {
+            if (speakReply && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) voiceController?.speak(text)
+        }
         lifecycleScope.launch {
             try {
                 when (val result = centralTaskEntry.submit(question) { partial ->
@@ -490,27 +522,46 @@ class MainActivity : ComponentActivity() {
                 }) {
                     is CentralTaskEntryResult.Completed -> {
                         chatSources = result.evidence
-                        updateAssistantMessage(result.answer)
-                        modelStatus = "Task ${result.taskId.value} completed; response generation verified."
+                        if (result.toolName != null) {
+                            updateAssistantMessage(result.answer, TOOL_OUTPUT_LABEL)
+                            modelStatus = "Task ${result.taskId.value} completed; ${result.toolName} verified."
+                            speakNow(result.answer)
+                        } else {
+                            updateAssistantMessage(result.answer)
+                            modelStatus = "Task ${result.taskId.value} completed; response generation verified."
+                        }
                     }
                     is CentralTaskEntryResult.NotCompleted -> {
                         val messageText = result.message.ifBlank { "JARVIS could not complete this turn." }
-                        updateAssistantMessage(messageText)
+                        updateAssistantMessage(messageText, label = null)
                         modelStatus = "Task ${result.taskId.value}: $messageText"
-                        modelBusy = false
+                        if (!toolTurn) modelBusy = false
                         speakWhenComplete = false
-                        if (speakReply && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                            voiceController?.speak(messageText)
-                        }
+                        speakNow(messageText)
+                    }
+                    is CentralTaskEntryResult.PermissionRequired -> {
+                        updateAssistantMessage(result.message, label = null)
+                        modelStatus = result.message
+                        if (!toolTurn) modelBusy = false
+                        speakWhenComplete = false
+                        speakNow(result.message)
+                        toolPermissions.launch(result.permissions.toTypedArray())
+                    }
+                    is CentralTaskEntryResult.Clarification -> {
+                        updateAssistantMessage(result.question, label = null)
+                        modelStatus = result.question
+                        if (!toolTurn) modelBusy = false
+                        speakWhenComplete = false
+                        speakNow(result.question)
                     }
                 }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
                 val messageText = error.message ?: "The local model could not answer this message."
-                updateAssistantMessage(messageText)
+                updateAssistantMessage(messageText, label = null)
                 modelStatus = messageText
-                modelBusy = false
+                if (!toolTurn) modelBusy = false
                 speakWhenComplete = false
                 if (speakReply && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                     voiceController?.speak("Sorry, I could not answer that.")
@@ -521,11 +572,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun updateAssistantMessage(text: String) {
+    private fun updateAssistantMessage(text: String, label: String? = MODEL_OUTPUT_LABEL) {
         val current = chatTranscript.toMutableList()
         val lastAssistant = current.indexOfLast { it.role == "JARVIS" }
-        if (lastAssistant >= 0) current[lastAssistant] = current[lastAssistant].copy(text = text)
-        else current.add(ChatEntry("JARVIS", text))
+        if (lastAssistant >= 0) current[lastAssistant] = current[lastAssistant].copy(text = text, label = label)
+        else current.add(ChatEntry("JARVIS", text, label))
         chatTranscript = current
     }
 
@@ -631,8 +682,9 @@ class MainActivity : ComponentActivity() {
                 )
                 Button(
                     onClick = { askJarvis(searchQuery) },
-                    enabled = searchQuery.isNotBlank() && modelReady && !modelBusy && !taskEntryBusy
-                ) { Text(if (modelBusy) "Thinking…" else "Ask JARVIS") }
+                    enabled = searchQuery.isNotBlank() && !taskEntryBusy &&
+                        ((modelReady && !modelBusy) || centralTaskEntry.routesToTool(searchQuery))
+                ) { Text(if (modelBusy && modelReady) "Thinking…" else "Ask JARVIS") }
                 Button(onClick = { searchDocuments(searchQuery, speakResult = false) }, enabled = searchQuery.isNotBlank()) {
                     Text("Search documents only")
                 }
@@ -657,7 +709,7 @@ class MainActivity : ComponentActivity() {
                     onClick = {
                         if (voiceListening) voiceController?.stopListening() else startVoiceListening()
                     },
-                    enabled = modelReady && !modelBusy && !taskEntryBusy
+                    enabled = !taskEntryBusy && !(modelReady && modelBusy)
                 ) {
                     Text(if (voiceListening) "Stop listening" else "Ask JARVIS by voice")
                 }
@@ -685,13 +737,13 @@ class MainActivity : ComponentActivity() {
                     Text("While JARVIS is in the background it can only show a “tap to talk” notification. Allow “display over other apps” to let it open by itself when called. It never opens over the lock screen.", style = MaterialTheme.typography.bodySmall)
                     Button(onClick = { requestOpenFromBackground() }) { Text("Allow JARVIS to open when called") }
                 }
-                Text("Voice and text use the same local conversation model. Relevant passages are retrieved only from documents you imported. Model output cannot execute phone actions.", style = MaterialTheme.typography.bodySmall)
+                Text("Voice and text use the same local conversation model. Relevant passages are retrieved only from documents you imported. Questions about the phone itself (time, date, battery, storage, network, next alarm, calendar) are answered from Android with a verified read; model output cannot execute phone actions.", style = MaterialTheme.typography.bodySmall)
                 if (chatTranscript.isNotEmpty()) {
                     Text("Conversation", style = MaterialTheme.typography.titleMedium)
                     chatTranscript.takeLast(12).forEach { entry ->
                         Text("${entry.role}: ${entry.text}", style = MaterialTheme.typography.bodyMedium)
-                        if (entry.role == "JARVIS" && entry.text.isNotBlank()) {
-                            Text("Local model output · not independently fact-verified", style = MaterialTheme.typography.labelSmall)
+                        if (entry.role == "JARVIS" && entry.text.isNotBlank() && entry.label != null) {
+                            Text(entry.label, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     if (chatSources.isNotEmpty()) {
