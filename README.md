@@ -68,7 +68,7 @@ License selection is intentionally pending maintainer confirmation.
 
 The Android app now includes an explicit microphone action, runtime microphone permission, Android on-device speech recognition (Android 12+ with an installed on-device recognizer), and local document retrieval from the recognized query. It reads the strongest retrieved source excerpt and its document/page location through an installed offline TTS voice matching the device language. The user can stop speech or interrupt it by starting a new voice capture. There is no network speech-recognition fallback and no network TTS voice selection. If offline speech resources are unavailable, the app reports that limitation and keeps results visible.
 
-This voice slice is now connected to the local conversational model runtime described in `docs/LOCAL_MODEL_RUNTIME.md`. Speech recognition remains explicit push-to-talk; wake-word activation, background listening, streamed partial ASR and natural turn detection are not implemented. Android build and physical-device testing remain required.
+This voice slice is now connected to the local conversational model runtime described in `docs/LOCAL_MODEL_RUNTIME.md`. Speech recognition supports push-to-talk, hands-free conversation and an opt-in "Hey JARVIS" wake word that runs the on-device recogniser in a visible microphone foreground service (no audio stored; not yet device-verified). Streamed partial ASR and natural turn detection are not implemented. Android build and physical-device testing remain required.
 
 
 ## Local conversational model — milestone 2
