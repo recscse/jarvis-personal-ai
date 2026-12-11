@@ -77,6 +77,7 @@ This is a dated snapshot, not a substitute for checking live GitHub status:
 - First device install on the target phone (vivo V2334, MediaTek MT6886, Android 16): app launches; edge-to-edge layout fixed. Model load, inference, voice turns and performance are being measured — see the device record in `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md`; anything not recorded there is NOT VERIFIED.
 - No phone side-effecting capabilities are enabled for the model. Model output is untrusted; deterministic policy, exact-action approval and independent postcondition verification remain mandatory.
 - Pending owner decision D-004 (OTP access) blocks SMS/notification reading and OTP features.
+- 2026-12-11: opt-in "Hey JARVIS" wake word added on branch `feat/wake-word-foreground-service` (on-device recogniser loop in a visible microphone foreground service); device verification pending. Pending owner decision D-009 blocks adding any low-power wake-word model or dependency.
 
 ## Build and verification environment
 
