@@ -60,7 +60,7 @@ object JarvisToolCatalog {
                 ArgSpec("time", ArgType.TIME_OF_DAY, required = true, description = "alarm time as HH:mm, 24-hour"),
                 ArgSpec("label", ArgType.STRING, required = false, description = "short alarm label", maxLength = 40)
             ),
-            "The phone's next alarm clock matches the requested time.",
+            "An alarm created by this request exists at the requested time.",
             mapOf("ok" to "Alarm set for {time}.", "requested" to "I've asked the clock app to set an alarm for {time}.",
                 "no_clock" to "I couldn't find a clock app that accepts alarms.",
                 "clarify_time" to "For what time?")),

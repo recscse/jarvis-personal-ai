@@ -237,15 +237,19 @@ class CentralTaskEntryTest {
     }
 
     @Test
-    fun unconfirmableActionIsReportedAsRequestedNotSuccess() = runSuspend {
+    fun unconfirmableAlarmIsRequestedNotVerifiedAndDispatchedOnlyOnce() = runSuspend {
         val repository = InMemoryTaskRepository()
+        val journal = InMemoryExecutionJournal(repository)
         val alarms = mutableListOf<String>()
-        val entry = controlEntry(repository, InMemoryExecutionJournal(repository), alarmBinding(alarms, verified = false))
+        val entry = controlEntry(repository, journal, alarmBinding(alarms, verified = false))
 
         val requested = assertIs<CentralTaskEntryResult.Requested>(entry.submit("set an alarm for 6 am"))
         assertEquals("I've asked the clock app to set an alarm for 06:00.", requested.message)
         assertTrue(repository.find(requested.taskId)?.status != TaskStatus.COMPLETED_VERIFIED)
         assertEquals(StepStatus.OUTCOME_UNKNOWN, repository.loadLatestPlan(requested.taskId)!!.steps.single().status)
+        assertEquals(listOf("06:00"), alarms)
+        assertEquals(1, journal.dispatchCount)
+        assertEquals(1, journal.resultCount)
     }
 
     @Test

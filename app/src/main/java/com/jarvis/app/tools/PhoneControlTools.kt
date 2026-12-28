@@ -1,6 +1,5 @@
 package com.jarvis.app.tools
 
-import android.app.AlarmManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -27,11 +26,8 @@ import com.jarvis.core.tools.AppNameResolver
 import com.jarvis.core.tools.AppResolution
 import com.jarvis.core.tools.InstalledApp
 import com.jarvis.core.tools.ToolRegistry
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.Instant
-import java.time.ZoneId
 import java.util.Calendar
 import java.util.UUID
 import kotlin.coroutines.resume
@@ -40,7 +36,7 @@ import kotlin.coroutines.resume
  * Batch B phone-control tools (SPECIALIST_MODELS_SPEC §4.2): reversible local actions, no approval.
  *
  * Executors report `SideEffectState.CONFIRMED` when Android accepted the request; verifiers then read the result back
- * where Android allows it (next alarm, torch state) and otherwise return INCONCLUSIVE, so the reply says the request
+ * where Android allows it (torch state) and otherwise return INCONCLUSIVE, so the reply says the request
  * was made rather than claiming success. Only standard intents and public APIs are used — no Accessibility automation.
  */
 class PhoneControlTools(
@@ -99,30 +95,12 @@ class PhoneControlTools(
             start(intent, "time" to displayTime(hour, minute), "hour" to hour.toString(), "minute" to minute.toString(),
                 failureKey = "no_clock")
         },
-        verifier = PostconditionVerifier { proposal, result ->
-            val hour = result.output["hour"]?.toIntOrNull()
-            val minute = result.output["minute"]?.toIntOrNull()
-            // The clock app writes the alarm asynchronously; read the next alarm back for a short while.
-            val matched = hour != null && minute != null && withTimeoutOrNull(ALARM_READ_BACK_MS) {
-                while (!nextAlarmIs(hour, minute)) delay(250)
-                true
-            } == true
-            VerificationResult(
-                status = if (matched) VerificationStatus.VERIFIED else VerificationStatus.INCONCLUSIVE,
-                expectedPostcondition = proposal.expectedPostcondition,
-                observedFacts = if (matched) listOf("Android's next alarm clock matches the requested time.") else emptyList(),
-                evidenceIds = emptySet(),
-                // An earlier existing alarm also makes the read-back inconclusive; the reply then says "asked".
-                explanation = if (matched) "Next alarm read back." else "The next alarm did not match within the read-back window."
-            )
-        }
+        // AlarmManager exposes only the next alarm, not the alarm created by this request.
+        // A matching pre-existing alarm (or an alarm from another app) is not proof of creation;
+        // an earlier alarm can also hide a newly created later one. Never mark this action verified
+        // from that observation. The durable task remains outcome-unknown and is not auto-replayed.
+        verifier = inconclusive("Android accepted the alarm request, but cannot independently identify the alarm created by this request.")
     )
-
-    private fun nextAlarmIs(hour: Int, minute: Int): Boolean {
-        val trigger = appContext.getSystemService(AlarmManager::class.java)?.nextAlarmClock?.triggerTime ?: return false
-        val time = Instant.ofEpochMilli(trigger).atZone(ZoneId.systemDefault())
-        return time.hour == hour && time.minute == minute
-    }
 
     // ---- set_timer ----
 
@@ -248,7 +226,6 @@ class PhoneControlTools(
         if (items.size <= 1) items.joinToString() else items.dropLast(1).joinToString(", ") + " or " + items.last()
 
     private companion object {
-        const val ALARM_READ_BACK_MS = 3_000L
         const val TORCH_READ_BACK_MS = 1_500L
         val SETTINGS_ACTIONS = mapOf(
             "wifi" to Settings.ACTION_WIFI_SETTINGS,

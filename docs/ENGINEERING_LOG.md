@@ -502,3 +502,13 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - Results: VERIFIED locally — 175 core tests pass, 0 failures; debug APK builds; lint 0 errors (two warnings in the new store mirror existing `LocalModelFileStore` patterns). Desktop JVM, cold JIT, full-size model: f32 load 124 ms / 40-char generation 219 ms; int8 load 14 ms / generation 67 ms (second run, JIT warmer) — the runtime dequantises int8 to float32, so speed differences are warm-up, not maths.
 - NOT VERIFIED: load/generation time on the phone against the spec targets (load < 100 ms, generate < 50 ms) — P4 checklist in `docs/ANDROID_BUILD_AND_DEVICE_VALIDATION.md`. If the phone misses the target, next steps are row-blocked matrix loops and caching the prompt prefix, measured before any change.
 - Next: device timing; then P5 (data generator, `train_micro.py`, `evaluate.py`, `.jmm` export) once the owner decides D-011.
+
+## 2026-12-28 — Alarm action verification hardening
+
+- Baseline: `main` at `a5b48d6f0695f0ba2bcb10e3102b9dbd88926a53`; branch `fix/jarvis-alarm-verification`.
+- Inspected the current central task entry, phone tool bindings, alarm executor/verifier, and existing core regression tests. Phone control P3 is already present on main; this is a correctness hardening, not a new reminder scheduler.
+- Fixed a false-positive: Android's next-alarm readback can match a pre-existing alarm or an alarm from another app, and can hide a newly created alarm behind an earlier one. The standard alarm intent cannot independently identify the alarm created by this request. Keep accepted requests INCONCLUSIVE; the central pipeline records OUTCOME_UNKNOWN and returns the deterministic “asked the clock app” reply, never “alarm set”.
+- Updated the tool's declared postcondition to describe the actual desired effect, not a potentially unrelated next-alarm observation.
+- Strengthened the existing core regression test to assert the requested reply, OUTCOME_UNKNOWN, and exactly one dispatch/result for an unconfirmable alarm. The test uses an in-memory executor and does not prove physical clock-app behaviour.
+- Verification in this session: inspected the branch source and confirmed obsolete next-alarm readback and timeout references were removed. Real Gradle/JUnit, Android build/lint and physical-device alarm behaviour are NOT VERIFIED in this connector-only session; run the repository CI gate before merge.
+- Next: obtain CI evidence for this branch; on the Vivo device test pre-existing matching alarm, earlier existing alarm, and clock-app behaviour. Do not add automatic replay or claim alarm creation without an independent identifier/readback mechanism.
