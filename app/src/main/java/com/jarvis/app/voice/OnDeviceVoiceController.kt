@@ -11,19 +11,35 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
+import com.jarvis.core.voice.SpokenSentenceStream
+import com.jarvis.core.voice.SpokenText
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
-/** Lifecycle-bound, on-device-only speech adapter; never falls back to network speech. */
+/** An installed offline voice the owner can pick in Settings. */
+data class VoiceChoice(val name: String, val localeTag: String, val qualityLabel: String, val quality: Int)
+
+/**
+ * Lifecycle-bound, on-device-only speech adapter; never falls back to network speech.
+ *
+ * Speech output is a queue: [beginSpeech], any number of [speakChunk] calls (one per sentence, so speech starts
+ * before the whole reply exists), then [endSpeech]. [onSpeechFinished] fires once, when the stream is closed and every
+ * queued sentence has played. [speak] is the one-shot form of the same thing.
+ */
 class OnDeviceVoiceController(
     context: Context,
     private val onStatus: (String) -> Unit,
     private val onTranscript: (String) -> Unit,
     private val onError: (String) -> Unit,
-    private val settings: VoiceSettings = VoiceSettings(),
-    /** Called on a background thread when an utterance finishes playing (not when stopped). */
+    private var settings: VoiceSettings = VoiceSettings(),
+    /** Called on a background thread when the speech queue has fully played (not when stopped). */
     private val onSpeechFinished: () -> Unit = {},
     /** Called when the recogniser heard no usable speech; defaults to [onError]. */
-    private val onNoSpeech: (String) -> Unit = onError
+    private val onNoSpeech: (String) -> Unit = onError,
+    /** Microphone level 0..1 while listening, for the on-screen orb. Called on the main thread. */
+    private val onLevel: (Float) -> Unit = {},
+    /** Words recognised so far while the person is still speaking. Called on the main thread. */
+    private val onPartialTranscript: (String) -> Unit = {}
 ) {
     private val appContext = context.applicationContext
     private var speechRecognizer: SpeechRecognizer? = null
@@ -31,6 +47,12 @@ class OnDeviceVoiceController(
     private var ttsReady = false
     private var selectedOfflineVoice: Voice? = null
     private var destroyed = false
+
+    // Speech queue state. Utterance ids carry the generation so late callbacks from a stopped queue are ignored.
+    private val pending = AtomicInteger(0)
+    private val utteranceCounter = AtomicInteger(0)
+    @Volatile private var generation = 0
+    @Volatile private var streamOpen = false
 
     init {
         textToSpeech = TextToSpeech(appContext) { status ->
@@ -46,8 +68,25 @@ class OnDeviceVoiceController(
 
     fun isListening(): Boolean = speechRecognizer != null
 
-    /** True when an offline voice is configured, so [speak] will play and later report completion. */
+    /** True when an offline voice is configured, so speech will play and later report completion. */
     fun canSpeak(): Boolean = !destroyed && ttsReady && selectedOfflineVoice != null
+
+    /** Installed offline voices for the language families JARVIS supports, best first. */
+    fun voiceChoices(): List<VoiceChoice> {
+        val engine = textToSpeech ?: return emptyList()
+        if (!ttsReady) return emptyList()
+        return settings.usableVoices(engine.voices.orEmpty(), Locale.getDefault())
+            .sortedWith(compareBy<Voice>({ -it.quality }, { it.latency }, { it.name }))
+            .map { VoiceChoice(it.name, it.locale.toLanguageTag(), qualityLabel(it.quality), it.quality) }
+    }
+
+    fun currentVoiceName(): String? = selectedOfflineVoice?.name
+
+    /** Applies new voice settings (voice, rate, pitch) and re-selects the voice. */
+    fun updateSettings(newSettings: VoiceSettings) {
+        settings = newSettings
+        if (!destroyed && textToSpeech != null) configureOfflineVoice(announce = false)
+    }
 
     fun startListening() {
         if (destroyed) return
@@ -69,10 +108,14 @@ class OnDeviceVoiceController(
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = onStatus("Listening on this device…")
             override fun onBeginningOfSpeech() = onStatus("Listening…")
-            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onRmsChanged(rmsdB: Float) = onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
             override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = onStatus("Processing speech on this device…")
+            override fun onEndOfSpeech() {
+                onLevel(0f)
+                onStatus("Processing speech on this device…")
+            }
             override fun onError(error: Int) {
+                onLevel(0f)
                 releaseRecognizer()
                 val message = recognitionErrorMessage(error)
                 Log.i(VOICE_TAG, "recognition error code=$error")
@@ -83,6 +126,7 @@ class OnDeviceVoiceController(
                 else this@OnDeviceVoiceController.onError(message)
             }
             override fun onResults(results: Bundle?) {
+                onLevel(0f)
                 val transcript = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
@@ -91,13 +135,19 @@ class OnDeviceVoiceController(
                 if (transcript.isNullOrBlank()) onNoSpeech("I could not recognize that. Please try again.")
                 else onTranscript(transcript)
             }
-            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                if (!partial.isNullOrBlank()) onPartialTranscript(partial)
+            }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
@@ -119,23 +169,63 @@ class OnDeviceVoiceController(
     }
 
     fun cancelListening() {
+        onLevel(0f)
         releaseRecognizer()
     }
 
-    fun speak(text: String) {
-        if (destroyed || text.isBlank()) return
+    /** Starts a new spoken reply, discarding anything still queued from an earlier one. */
+    fun beginSpeech() {
+        if (destroyed) return
         stopListening()
+        generation++
+        pending.set(0)
+        streamOpen = true
+        textToSpeech?.stop()
+    }
+
+    /** Queues one sentence (or short passage). Safe to call while earlier sentences are still playing. */
+    fun speakChunk(text: String) {
+        if (destroyed) return
+        val spoken = SpokenText.clean(text)
+        if (spoken.isEmpty()) return
         val engine = textToSpeech
         if (!ttsReady || engine == null || selectedOfflineVoice == null) {
             onStatus("No installed offline text-to-speech voice is available. The result remains visible on screen.")
             return
         }
-        engine.stop()
-        val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), "jarvis-${System.nanoTime()}")
-        if (result == TextToSpeech.ERROR) onError("Offline speech output failed. The result remains visible on screen.")
+        pending.incrementAndGet()
+        val id = "jarvis-$generation:${utteranceCounter.incrementAndGet()}"
+        val result = engine.speak(spoken, TextToSpeech.QUEUE_ADD, Bundle(), id)
+        if (result == TextToSpeech.ERROR) {
+            pending.decrementAndGet()
+            onError("Offline speech output failed. The result remains visible on screen.")
+        }
+    }
+
+    /** Closes the reply. [onSpeechFinished] fires once everything queued has played (immediately if nothing is queued). */
+    fun endSpeech() {
+        if (destroyed) return
+        streamOpen = false
+        if (pending.get() <= 0) {
+            pending.set(0)
+            onStatus("Ready")
+            onSpeechFinished()
+        }
+    }
+
+    /** One-shot speech: the whole text, split into sentences so playback starts at the first one. */
+    fun speak(text: String) {
+        if (destroyed || text.isBlank()) return
+        beginSpeech()
+        SpokenSentenceStream().finish(text).forEach { speakChunk(it) }
+        endSpeech()
     }
 
     fun stopSpeaking() {
+        // A new generation makes callbacks from the interrupted queue harmless.
+        generation++
+        pending.set(0)
+        streamOpen = false
         textToSpeech?.stop()
     }
 
@@ -149,12 +239,12 @@ class OnDeviceVoiceController(
         ttsReady = false
     }
 
-    private fun configureOfflineVoice() {
+    private fun configureOfflineVoice(announce: Boolean = true) {
         val engine = textToSpeech ?: return
         val deviceLocale = Locale.getDefault()
         val voices = engine.voices.orEmpty()
         // Voice names and qualities only; no user content. Helps choose a preferredVoiceName.
-        voices.filterNot { it.isNetworkConnectionRequired }
+        if (announce) voices.filterNot { it.isNetworkConnectionRequired }
             .sortedBy { it.name }
             .forEach { Log.i(VOICE_TAG, "voice name=${it.name} locale=${it.locale.toLanguageTag()} quality=${it.quality} latency=${it.latency} installed=${TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()}") }
         val selected = settings.selectVoice(voices, deviceLocale)
@@ -178,17 +268,33 @@ class OnDeviceVoiceController(
         ttsReady = true
         Log.i(VOICE_TAG, "selected voice=${selected.name} locale=${selected.locale.toLanguageTag()} quality=${selected.quality}")
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) = onStatus("Speaking…")
+            override fun onStart(utteranceId: String?) {
+                if (isCurrent(utteranceId)) onStatus("Speaking…")
+            }
             override fun onDone(utteranceId: String?) {
-                onStatus("Ready")
-                if (!destroyed) onSpeechFinished()
+                if (!isCurrent(utteranceId) || destroyed) return
+                if (pending.decrementAndGet() <= 0) {
+                    pending.set(0)
+                    if (!streamOpen) {
+                        onStatus("Ready")
+                        onSpeechFinished()
+                    }
+                }
             }
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) = this@OnDeviceVoiceController.onError("Offline speech output failed.")
-            override fun onError(utteranceId: String?, errorCode: Int) = this@OnDeviceVoiceController.onError("Offline speech output failed ($errorCode).")
+            override fun onError(utteranceId: String?) = handleUtteranceError(utteranceId, null)
+            override fun onError(utteranceId: String?, errorCode: Int) = handleUtteranceError(utteranceId, errorCode)
         })
-        onStatus("Offline voice ready (${selected.locale.toLanguageTag()}).")
+        if (announce) onStatus("Offline voice ready (${selected.locale.toLanguageTag()}).")
     }
+
+    private fun handleUtteranceError(utteranceId: String?, errorCode: Int?) {
+        if (!isCurrent(utteranceId)) return
+        pending.decrementAndGet()
+        this@OnDeviceVoiceController.onError("Offline speech output failed${errorCode?.let { " ($it)" } ?: ""}.")
+    }
+
+    private fun isCurrent(utteranceId: String?): Boolean = utteranceId?.startsWith("jarvis-$generation:") == true
 
     private fun releaseRecognizer() {
         val recognizer = speechRecognizer ?: return
@@ -199,6 +305,13 @@ class OnDeviceVoiceController(
             // The service may already have closed its session.
         }
         recognizer.destroy()
+    }
+
+    private fun qualityLabel(quality: Int): String = when {
+        quality >= Voice.QUALITY_VERY_HIGH -> "Studio"
+        quality >= Voice.QUALITY_HIGH -> "High"
+        quality >= Voice.QUALITY_NORMAL -> "Standard"
+        else -> "Basic"
     }
 
     private fun recognitionErrorMessage(error: Int): String = when (error) {
