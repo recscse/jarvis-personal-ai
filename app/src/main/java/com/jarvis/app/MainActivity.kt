@@ -42,6 +42,17 @@ import com.jarvis.app.data.SelectedDocument
 import com.jarvis.app.model.InferenceBackend
 import com.jarvis.app.model.ModelRuntimeSettings
 import com.jarvis.app.voice.VoiceSettings
+import com.jarvis.app.voice.VoicePreferences
+import com.jarvis.app.voice.VoiceChoice
+import com.jarvis.app.ui.AssistantPhase
+import com.jarvis.app.ui.ChatMessage
+import com.jarvis.app.ui.HomeUiState
+import com.jarvis.app.ui.JarvisActions
+import com.jarvis.app.ui.JarvisApp
+import com.jarvis.app.ui.LibraryUiState
+import com.jarvis.app.ui.SettingsUiState
+import com.jarvis.core.voice.SpokenSentenceStream
+import androidx.activity.SystemBarStyle
 import com.jarvis.app.model.LiteRtLocalConversationRuntime
 import com.jarvis.app.model.LocalModelFileStore
 import com.jarvis.app.model.MicroModelStore
@@ -72,9 +83,9 @@ import com.jarvis.core.conversation.toConversationEvidence
 /** [label] describes where an assistant reply came from (model output vs. verified phone data). */
 private data class ChatEntry(val role: String, val text: String, val label: String? = null)
 
-private const val MODEL_OUTPUT_LABEL = "Local model output · not independently fact-verified"
-private const val TOOL_OUTPUT_LABEL = "Phone information · read from Android and verified"
-private const val TOOL_REQUESTED_LABEL = "Request sent to Android · result not independently confirmed"
+private const val MODEL_OUTPUT_LABEL = "Local model · not fact-checked"
+private const val TOOL_OUTPUT_LABEL = "Read from your phone · verified"
+private const val TOOL_REQUESTED_LABEL = "Sent to Android · result not confirmed"
 
 private const val SETTINGS_PREFS = "jarvis_settings"
 private const val KEY_USE_GPU = "use_gpu"
@@ -118,7 +129,14 @@ class MainActivity : ComponentActivity() {
     private var chatTranscript by mutableStateOf(emptyList<ChatEntry>())
     private var chatSources by mutableStateOf(emptyList<ConversationEvidence>())
     private var speakWhenComplete by mutableStateOf(false)
-    private val voiceSettings = VoiceSettings()
+    private var voiceSettings by mutableStateOf(VoiceSettings())
+    private var micLevel by mutableFloatStateOf(0f)
+    private var liveCaption by mutableStateOf("")
+    private var notice by mutableStateOf("")
+    private var voiceChoiceList by mutableStateOf(emptyList<VoiceChoice>())
+    private var selectedVoiceName by mutableStateOf<String?>(null)
+    /** Non-null while a model reply is being spoken sentence by sentence as it is generated. */
+    private var speechStream: SpokenSentenceStream? = null
     private var conversationMode by mutableStateOf(false)
     private var silentTurns = 0
     private var useGpu by mutableStateOf(false)
@@ -199,6 +217,7 @@ class MainActivity : ComponentActivity() {
     private val toolPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         modelStatus = if (results.values.all { it }) "Permission granted. Ask again and JARVIS will answer."
         else "Permission was not granted, so JARVIS cannot answer that."
+        notice = modelStatus
     }
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -206,6 +225,7 @@ class MainActivity : ComponentActivity() {
         else {
             voiceStarting = false
             voiceStatus = "Microphone permission was denied. Voice search is unavailable until permission is granted."
+            notice = voiceStatus
             conversationMode = false
         }
     }
@@ -247,7 +267,15 @@ class MainActivity : ComponentActivity() {
             onComplete = { answer ->
                 runOnUiThread {
                     updateAssistantMessage(answer)
-                    if (speakWhenComplete && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    val stream = speechStream
+                    speechStream = null
+                    val started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                    if (stream != null) {
+                        if (started) {
+                            stream.finish(answer).forEach { voiceController?.speakChunk(it) }
+                            voiceController?.endSpeech()
+                        } else voiceController?.stopSpeaking()
+                    } else if (speakWhenComplete && started) {
                         voiceController?.speak(answer)
                     }
                     speakWhenComplete = false
@@ -256,8 +284,10 @@ class MainActivity : ComponentActivity() {
             onError = { message ->
                 runOnUiThread {
                     modelStatus = message
+                    notice = message
                     modelBusy = false
                     speakWhenComplete = false
+                    abortSpeechStream()
                 }
             }
         )
@@ -298,6 +328,7 @@ class MainActivity : ComponentActivity() {
             documentRepository = documentRepository,
             pdfExtractor = PdfDocumentExtractor(applicationContext)
         )
+        voiceSettings = VoicePreferences.load(getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE))
         voiceController = OnDeviceVoiceController(
             context = applicationContext,
             onStatus = { status ->
@@ -306,11 +337,14 @@ class MainActivity : ComponentActivity() {
                     voiceStatus = status
                     voiceListening = status.startsWith("Listening") || status.startsWith("Processing speech")
                     voiceSpeaking = status == "Speaking…"
+                    if (!voiceListening) { liveCaption = ""; micLevel = 0f }
+                    if (status.startsWith("Offline voice ready")) refreshVoices()
+                    if (status.startsWith("No installed offline") || status.startsWith("Offline speech")) notice = status
                 }
             },
             onTranscript = { transcript ->
                 voiceStarting = false
-                searchQuery = transcript
+                liveCaption = ""
                 voiceListening = false
                 voiceStatus = "Heard: $transcript"
                 if (conversationMode && voiceSettings.isEndPhrase(transcript)) {
@@ -326,17 +360,32 @@ class MainActivity : ComponentActivity() {
                     voiceListening = false
                     voiceSpeaking = false
                     voiceStatus = message
+                    notice = message
                     if (conversationMode) endConversation(spoken = false)
                 }
             },
             settings = voiceSettings,
             onSpeechFinished = { runOnUiThread { continueConversation() } },
-            onNoSpeech = { message -> runOnUiThread { handleNoSpeech(message) } }
+            onNoSpeech = { message -> runOnUiThread { handleNoSpeech(message) } },
+            onLevel = { level -> runOnUiThread { micLevel = micLevel * 0.55f + level * 0.45f } },
+            onPartialTranscript = { partial -> runOnUiThread { liveCaption = partial } }
         )
         wakeWordEnabled = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).getBoolean(KEY_WAKE_WORD, false)
         observeWakeWord()
-        enableEdgeToEdge()
-        setContent { JarvisHome() }
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        val actions = buildActions()
+        setContent {
+            JarvisApp(
+                home = { homeState() },
+                settings = { settingsState() },
+                library = { libraryState() },
+                micLevel = { micLevel },
+                actions = actions
+            )
+        }
     }
 
     override fun onStart() {
@@ -529,29 +578,42 @@ class MainActivity : ComponentActivity() {
         // Phone tools answer without the conversation model, so they work before a model is loaded.
         val toolTurn = centralTaskEntry.routesToTool(question)
         if (!toolTurn && !modelReady) {
-            modelStatus = "Load a local .litertlm model before starting a conversation."
+            modelStatus = "Load a local .litertlm model in Settings to chat. Phone commands work without one."
+            notice = modelStatus
             conversationMode = false
             if (speakReply) voiceController?.speak(modelStatus)
             return
         }
         if (taskEntryBusy || (!toolTurn && modelBusy)) {
             modelStatus = "JARVIS is still completing the previous task."
+            notice = modelStatus
             return
         }
         // Only the model runtime clears modelBusy, so a tool turn must not set it.
         speakWhenComplete = speakReply && !toolTurn
+        abortSpeechStream()
+        if (speakReply && !toolTurn && voiceController?.canSpeak() == true) {
+            // Speak sentence by sentence while the model is still writing, so the voice starts almost at once.
+            speechStream = SpokenSentenceStream()
+            voiceController?.beginSpeech()
+        }
+        notice = ""
         if (!toolTurn) modelBusy = true
         taskEntryBusy = true
         modelStatus = if (toolTurn) "Checking your phone…" else "JARVIS is recording this turn and preparing its response…"
         chatSources = emptyList()
         chatTranscript = chatTranscript + listOf(ChatEntry("You", question), ChatEntry("JARVIS", ""))
         fun speakNow(text: String) {
+            abortSpeechStream()
             if (speakReply && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) voiceController?.speak(text)
         }
         lifecycleScope.launch {
             try {
                 when (val result = centralTaskEntry.submit(question) { partial ->
-                    runOnUiThread { updateAssistantMessage(partial) }
+                    runOnUiThread {
+                        updateAssistantMessage(partial)
+                        speechStream?.feed(partial)?.forEach { voiceController?.speakChunk(it) }
+                    }
                 }) {
                     is CentralTaskEntryResult.Completed -> {
                         chatSources = result.evidence
@@ -562,6 +624,8 @@ class MainActivity : ComponentActivity() {
                         } else {
                             updateAssistantMessage(result.answer)
                             modelStatus = "Task ${result.taskId.value} completed; response generation verified."
+                            // Normally onComplete closed the stream already; this covers an empty reply.
+                            if (speechStream != null) { speechStream = null; voiceController?.endSpeech() }
                         }
                     }
                     is CentralTaskEntryResult.NotCompleted -> {
@@ -609,6 +673,7 @@ class MainActivity : ComponentActivity() {
                 modelStatus = messageText
                 if (!toolTurn) modelBusy = false
                 speakWhenComplete = false
+                abortSpeechStream()
                 if (speakReply && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                     voiceController?.speak("Sorry, I could not answer that.")
                 }
@@ -627,13 +692,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun clearConversation() {
+        if (modelBusy || taskEntryBusy) return
+        chatTranscript = emptyList()
+        chatSources = emptyList()
         lifecycleScope.launch {
             try {
                 conversationOrchestrator.resetConversation()
-                chatTranscript = emptyList()
-                chatSources = emptyList()
                 modelStatus = "New conversation started. The model remains loaded."
             } catch (error: Exception) {
+                // No model loaded yet: only the on-screen conversation needed clearing.
                 modelStatus = error.message ?: "Could not reset the conversation."
             }
         }
@@ -668,6 +735,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        speechStream = null
         WakeWordCoordinator.setUiVisible(false)
         deferredWake = null
         voiceStarting = false
@@ -688,242 +756,172 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    @Composable
-    private fun JarvisHome() {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text("JARVIS", style = MaterialTheme.typography.headlineLarge)
-                Text("Your local-first personal AI")
-                Text("Select a document to grant JARVIS read-only access. Text in PDF, TXT and Markdown files is indexed locally. Scanned PDFs need OCR, which is not enabled. JARVIS does not scan your storage.")
-                Button(onClick = {
-                    documentPicker.launch(arrayOf("application/pdf", "text/plain", "text/markdown", "text/x-markdown"))
-                }) {
-                    Text("Select a document")
+    /** Stops feeding a half-spoken reply (error, interruption, or a non-model result replacing it). */
+    private fun abortSpeechStream() {
+        if (speechStream != null) {
+            speechStream = null
+            voiceController?.stopSpeaking()
+        }
+    }
+
+    private fun refreshVoices() {
+        voiceChoiceList = voiceController?.voiceChoices().orEmpty()
+        selectedVoiceName = voiceController?.currentVoiceName()
+    }
+
+    private fun applyVoiceSettings(updated: VoiceSettings) {
+        voiceSettings = updated
+        voiceController?.updateSettings(updated)
+        selectedVoiceName = voiceController?.currentVoiceName()
+    }
+
+    /** The orb and mic button: tap to talk, tap again to stop, tap while JARVIS speaks to interrupt and talk. */
+    private fun onMicTap() {
+        when {
+            voiceSpeaking -> {
+                speechStream = null
+                voiceController?.stopSpeaking()
+                voiceSpeaking = false
+                if (!taskEntryBusy && !(modelReady && modelBusy)) startVoiceListening()
+            }
+            voiceListening -> voiceController?.stopListening()
+            voiceStarting -> Unit
+            taskEntryBusy || (modelReady && modelBusy) -> Unit
+            else -> startVoiceListening()
+        }
+    }
+
+    private fun reviewEvidence() {
+        val retrieved = searchResult ?: return
+        lifecycleScope.launch {
+            evidenceReview = null
+            reviewMessage = "Verifying retrieved passages and checking for conflicting evidence…"
+            try {
+                val ids = retrieved.passages.map { it.passageId }.take(8)
+                val result = withContext(Dispatchers.IO) {
+                    answerGeneration.answer(searchQuery, ids, maxClaims = ids.size.coerceAtLeast(1))
                 }
-                Text(selectionMessage)
-                selectedDocument?.let { document ->
-                    Text("Selected: ${document.displayName}")
-                    Text("Type: ${document.mediaType.name} · Size: ${document.byteSize} bytes")
-                    Text("SHA-256: ${document.contentSha256}", style = MaterialTheme.typography.bodySmall)
+                evidenceReview = result
+                reviewMessage = when (result.status) {
+                    com.jarvis.core.model.AnswerGenerationStatus.EVIDENCE_VERIFICATION_VALIDATED ->
+                        "All displayed excerpts passed the current deterministic evidence checks. This is not semantic truth verification."
+                    com.jarvis.core.model.AnswerGenerationStatus.EVIDENCE_VERIFICATION_REJECTED ->
+                        "Evidence review found contradictions or uncertainty. Do not treat these excerpts as a settled answer."
+                    else -> "Evidence review could not validate the excerpts: ${result.rejectionReason ?: result.status.name}"
                 }
-                Text("Local conversation model", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = { modelPicker.launch(arrayOf("*/*")) }, enabled = !modelBusy && !taskEntryBusy) {
-                    Text("Choose .litertlm model")
-                }
-                Text(modelFileName, style = MaterialTheme.typography.bodySmall)
-                Text("JARVIS runs the selected .litertlm model locally. Model weights are not bundled or downloaded. Start with a small quantized model and benchmark it on this phone.", style = MaterialTheme.typography.bodySmall)
-                Text(modelStatus, style = MaterialTheme.typography.bodySmall)
-                Text("Phone micro-models (experimental)", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = { microModelPicker.launch(arrayOf("*/*")) }, enabled = !microModelBusy) {
-                    Text("Import .jmm micro-model")
-                }
-                Text(microModelStatus, style = MaterialTheme.typography.bodySmall)
-                Text("Small models you train yourself for phone commands. They are checked against JARVIS's current tool list and timed on this phone; built-in rules keep answering until a model passes evaluation.", style = MaterialTheme.typography.bodySmall)
-                Button(onClick = { setGpuEnabled(!useGpu) }, enabled = !modelBusy && !taskEntryBusy && !conversationMode) {
-                    Text(if (useGpu) "Inference: GPU (tap to use CPU)" else "Inference: CPU (tap to try GPU)")
-                }
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Ask JARVIS or search local documents") },
-                    singleLine = false
-                )
-                Button(
-                    onClick = { askJarvis(searchQuery) },
-                    enabled = searchQuery.isNotBlank() && !taskEntryBusy &&
-                        ((modelReady && !modelBusy) || centralTaskEntry.routesToTool(searchQuery))
-                ) { Text(if (modelBusy && modelReady) "Thinking…" else "Ask JARVIS") }
-                Button(onClick = { searchDocuments(searchQuery, speakResult = false) }, enabled = searchQuery.isNotBlank()) {
-                    Text("Search documents only")
-                }
-                Button(
-                    onClick = { if (conversationMode) endConversation(spoken = false) else startConversation() },
-                    enabled = modelReady && (conversationMode || (!modelBusy && !taskEntryBusy))
-                ) {
-                    Text(if (conversationMode) "End conversation" else "Start conversation (hands-free)")
-                }
-                if (conversationMode) {
-                    Text(
-                        when {
-                            voiceListening -> "Conversation: listening… say \"stop\" or \"bye\" to end."
-                            modelBusy || taskEntryBusy -> "Conversation: thinking…"
-                            voiceSpeaking -> "Conversation: speaking…"
-                            else -> "Conversation: active"
-                        },
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                Button(
-                    onClick = {
-                        if (voiceListening) voiceController?.stopListening() else startVoiceListening()
-                    },
-                    enabled = !taskEntryBusy && !(modelReady && modelBusy)
-                ) {
-                    Text(if (voiceListening) "Stop listening" else "Ask JARVIS by voice")
-                }
-                if (voiceSpeaking) {
-                    Button(onClick = { voiceController?.stopSpeaking(); voiceSpeaking = false; voiceStatus = "Speech stopped." }) {
-                        Text("Stop speaking")
-                    }
-                }
-                Text(voiceStatus, style = MaterialTheme.typography.bodySmall)
-                Text("Wake word", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = { changeWakeWord(!wakeWordEnabled) }) {
-                    Text(if (wakeWordEnabled) "Stop listening for “Hey JARVIS”" else "Listen for “Hey JARVIS”")
-                }
-                Text(
-                    when {
-                        !wakeWordEnabled && (wakeServiceState == WakeWordCoordinator.ServiceState.FAILED ||
-                            wakeServiceState == WakeWordCoordinator.ServiceState.USER_STOPPED) -> wakeStatus
-                        !wakeWordEnabled -> "Off. When on, JARVIS listens on this device for its name and shows a notification while listening. No audio is recorded or stored. Continuous listening uses extra battery."
-                        wakeStatus.isNotBlank() -> wakeStatus
-                        else -> "Starting…"
-                    },
-                    style = MaterialTheme.typography.bodySmall
-                )
-                if (wakeWordEnabled && !canOpenFromBackground) {
-                    Text("While JARVIS is in the background it can only show a “tap to talk” notification. Allow “display over other apps” to let it open by itself when called. It never opens over the lock screen.", style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = { requestOpenFromBackground() }) { Text("Allow JARVIS to open when called") }
-                }
-                Text("Voice and text use the same local conversation model. Relevant passages are retrieved only from documents you imported. Phone questions (time, battery, storage, network, alarms, calendar) and simple phone commands (open an app, set an alarm or timer, torch, settings pages) run through JARVIS's checked tool path, not the language model; model output cannot execute phone actions.", style = MaterialTheme.typography.bodySmall)
-                if (chatTranscript.isNotEmpty()) {
-                    Text("Conversation", style = MaterialTheme.typography.titleMedium)
-                    chatTranscript.takeLast(12).forEach { entry ->
-                        Text("${entry.role}: ${entry.text}", style = MaterialTheme.typography.bodyMedium)
-                        if (entry.role == "JARVIS" && entry.text.isNotBlank() && entry.label != null) {
-                            Text(entry.label, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                    if (chatSources.isNotEmpty()) {
-                        Text("Local document context", style = MaterialTheme.typography.titleSmall)
-                        chatSources.forEach { source ->
-                            Text("${source.sourceName} · ${source.location}", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    Button(onClick = { clearConversation() }, enabled = !modelBusy && !taskEntryBusy) {
-                        Text("Clear conversation")
-                    }
-                }
-                Text(searchMessage)
-                searchResult?.let { retrieved ->
-                    Button(onClick = {
-                        lifecycleScope.launch {
-                            evidenceReview = null
-                            reviewMessage = "Verifying retrieved passages and checking for conflicting evidence…"
-                            try {
-                                val ids = retrieved.passages.map { it.passageId }.take(8)
-                                val result = withContext(Dispatchers.IO) {
-                                    answerGeneration.answer(searchQuery, ids, maxClaims = ids.size.coerceAtLeast(1))
-                                }
-                                evidenceReview = result
-                                reviewMessage = when (result.status) {
-                                    com.jarvis.core.model.AnswerGenerationStatus.EVIDENCE_VERIFICATION_VALIDATED ->
-                                        "All displayed excerpts passed the current deterministic evidence checks. This is not semantic truth verification."
-                                    com.jarvis.core.model.AnswerGenerationStatus.EVIDENCE_VERIFICATION_REJECTED ->
-                                        "Evidence review found contradictions or uncertainty. Do not treat these excerpts as a settled answer."
-                                    else -> "Evidence review could not validate the excerpts: ${result.rejectionReason ?: result.status.name}"
-                                }
-                            } catch (error: Exception) {
-                                evidenceReview = null
-                                reviewMessage = error.message ?: "Evidence review failed"
-                            }
-                        }
-                    }, enabled = retrieved.passages.isNotEmpty()) {
-                        Text("Review retrieved evidence")
-                    }
-                }
-                Text(reviewMessage, style = MaterialTheme.typography.bodySmall)
-                evidenceReview?.let { review ->
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Extractive evidence review", style = MaterialTheme.typography.titleMedium)
-                        Text("These are exact stored passages, not an AI-generated answer.")
-                        Text("Pipeline status: ${review.status}", style = MaterialTheme.typography.labelMedium)
-                        review.claims.forEachIndexed { index, claim ->
-                            val assessment = review.claimEvidenceReport?.assessments?.getOrNull(index)
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Evidence excerpt ${index + 1}", style = MaterialTheme.typography.titleSmall)
-                                Text(claim.text)
-                                Text("Verdict: ${assessment?.verdict?.name ?: "NOT ASSESSED"}", style = MaterialTheme.typography.labelMedium)
-                                claim.evidenceIds.forEach { evidenceId ->
-                                    val reference = review.evidence[evidenceId]
-                                    val source = searchResult?.passages?.firstOrNull { it.passageId == evidenceId.value }
-                                    if (reference != null) {
-                                        val location = source?.let {
-                                            when {
-                                                it.locator.pageNumber != null -> "Page ${it.locator.pageNumber}"
-                                                it.locator.headingPath.isNotEmpty() -> it.locator.headingPath.joinToString(" › ")
-                                                else -> "Passage ${it.ordinal + 1}"
-                                            }
-                                        } ?: reference.locator
-                                        Text("Source: ${source?.sourceDisplayName ?: reference.sourceId.value} · $location", style = MaterialTheme.typography.bodySmall)
-                                        Text("Evidence ID: ${evidenceId.value}", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                                assessment?.reasons?.forEach { reason ->
-                                    Text(reason, style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                        review.rejectionReason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    }
-                }
-                searchResult?.passages?.forEach { passage ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(passage.sourceDisplayName, style = MaterialTheme.typography.titleSmall)
-                        val location = when {
-                            passage.locator.pageNumber != null -> "Page ${passage.locator.pageNumber}"
-                            passage.locator.headingPath.isNotEmpty() -> passage.locator.headingPath.joinToString(" › ")
-                            else -> "Passage ${passage.ordinal + 1}"
-                        }
-                        Text(location, style = MaterialTheme.typography.labelSmall)
-                        Text(passage.text, style = MaterialTheme.typography.bodyMedium)
-                        Text("Matched: ${passage.matchedTerms.joinToString()}", style = MaterialTheme.typography.labelSmall)
-                        Button(onClick = {
-                            lifecycleScope.launch {
-                                evidenceMessage = "Verifying stored passage evidence…"
-                                inspectedEvidence = null
-                                try {
-                                    val result = withContext(Dispatchers.IO) {
-                                        evidenceLookup.lookup(listOf(passage.passageId))
-                                    }
-                                    inspectedEvidence = result.verified.singleOrNull()
-                                    evidenceMessage = when {
-                                        inspectedEvidence != null -> "Passage integrity verified against its stored SHA-256."
-                                        result.missingIds.isNotEmpty() -> "The indexed passage no longer exists."
-                                        else -> "Stored passage integrity check failed."
-                                    }
-                                } catch (error: Exception) {
-                                    evidenceMessage = error.message ?: "Could not inspect source evidence"
-                                }
-                            }
-                        }) {
-                            Text("Inspect source")
-                        }
-                    }
-                }
-                Text(evidenceMessage)
-                inspectedEvidence?.let { evidence ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Verified passage evidence", style = MaterialTheme.typography.titleMedium)
-                        Text("${evidence.sourceDisplayName} · ${evidence.sourceMediaType}")
-                        val sourceLocation = when {
-                            evidence.locator.pageNumber != null -> "Page ${evidence.locator.pageNumber}"
-                            evidence.locator.headingPath.isNotEmpty() -> evidence.locator.headingPath.joinToString(" › ")
-                            else -> "Passage ${evidence.ordinal + 1}"
-                        }
-                        Text(sourceLocation, style = MaterialTheme.typography.labelSmall)
-                        Text(evidence.text)
-                        Text("Evidence ID: ${evidence.evidenceId}", style = MaterialTheme.typography.labelSmall)
-                        Text("Passage SHA-256: ${evidence.passageTextSha256}", style = MaterialTheme.typography.labelSmall)
-                        Text("Source file SHA-256: ${evidence.sourceContentSha256}", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                Text("Search and evidence lookup run on-device. Passage text is checked against its stored SHA-256. The source-file hash is the fingerprint recorded at import; original file bytes are not retained for re-hashing.")
+            } catch (error: Exception) {
+                evidenceReview = null
+                reviewMessage = error.message ?: "Evidence review failed"
             }
         }
     }
+
+    private fun inspectPassage(passageId: String) {
+        lifecycleScope.launch {
+            evidenceMessage = "Verifying stored passage evidence…"
+            inspectedEvidence = null
+            try {
+                val result = withContext(Dispatchers.IO) { evidenceLookup.lookup(listOf(passageId)) }
+                inspectedEvidence = result.verified.singleOrNull()
+                evidenceMessage = when {
+                    inspectedEvidence != null -> "Passage integrity verified against its stored SHA-256."
+                    result.missingIds.isNotEmpty() -> "The indexed passage no longer exists."
+                    else -> "Stored passage integrity check failed."
+                }
+            } catch (error: Exception) {
+                evidenceMessage = error.message ?: "Could not inspect source evidence"
+            }
+        }
+    }
+
+    private fun buildActions() = JarvisActions(
+        onSend = { askJarvis(it) },
+        onMicTap = { onMicTap() },
+        onToggleHandsFree = { if (conversationMode) endConversation(spoken = false) else startConversation() },
+        onStopSpeaking = {
+            speechStream = null
+            voiceController?.stopSpeaking()
+            voiceSpeaking = false
+            voiceStatus = "Speech stopped."
+        },
+        onClearChat = { clearConversation() },
+        onDismissNotice = { notice = "" },
+        onPickModel = { modelPicker.launch(arrayOf("*/*")) },
+        onToggleGpu = { setGpuEnabled(!useGpu) },
+        onPickVoice = { name ->
+            VoicePreferences.saveVoiceName(getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE), name)
+            applyVoiceSettings(voiceSettings.copy(preferredVoiceName = name))
+            voiceController?.speak("Hello, I'm JARVIS. This is how I sound.")
+        },
+        onPreviewVoice = { voiceController?.speak("Hello, I'm JARVIS. This is how I sound.") },
+        onRateChange = { rate ->
+            VoicePreferences.saveRate(getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE), rate)
+            applyVoiceSettings(voiceSettings.copy(speechRate = rate))
+        },
+        onToggleWakeWord = { changeWakeWord(!wakeWordEnabled) },
+        onAllowOverlay = { requestOpenFromBackground() },
+        onPickMicroModel = { microModelPicker.launch(arrayOf("*/*")) },
+        onPickDocument = { documentPicker.launch(arrayOf("application/pdf", "text/plain", "text/markdown", "text/x-markdown")) },
+        onLibraryQueryChange = { searchQuery = it },
+        onSearchDocuments = { searchDocuments(searchQuery, speakResult = false) },
+        onReviewEvidence = { reviewEvidence() },
+        onInspectPassage = { inspectPassage(it) }
+    )
+
+    private fun homeState(): HomeUiState {
+        val phase = when {
+            voiceSpeaking -> AssistantPhase.SPEAKING
+            voiceListening || voiceStarting -> AssistantPhase.LISTENING
+            taskEntryBusy || (modelReady && modelBusy) -> AssistantPhase.THINKING
+            else -> AssistantPhase.IDLE
+        }
+        return HomeUiState(
+            phase = phase,
+            messages = chatTranscript.takeLast(40).map { ChatMessage(it.role == "You", it.text, it.label) },
+            sources = chatSources,
+            liveCaption = liveCaption,
+            notice = notice,
+            modelReady = modelReady,
+            modelBusy = modelBusy,
+            wakeWordOn = wakeWordEnabled,
+            handsFree = conversationMode,
+            canSend = { text ->
+                text.isNotBlank() && !taskEntryBusy &&
+                    ((modelReady && !modelBusy) || centralTaskEntry.routesToTool(text.trim()))
+            }
+        )
+    }
+
+    private fun settingsState() = SettingsUiState(
+        modelFileName = modelFileName,
+        modelStatus = modelStatus,
+        modelControlsEnabled = !modelBusy && !taskEntryBusy && !conversationMode,
+        useGpu = useGpu,
+        voiceChoices = voiceChoiceList,
+        currentVoiceName = selectedVoiceName,
+        speechRate = voiceSettings.speechRate,
+        wakeWordOn = wakeWordEnabled,
+        wakeStatus = when {
+            !wakeWordEnabled && (wakeServiceState == WakeWordCoordinator.ServiceState.FAILED ||
+                wakeServiceState == WakeWordCoordinator.ServiceState.USER_STOPPED) -> wakeStatus
+            !wakeWordEnabled -> ""
+            else -> wakeStatus
+        },
+        canOpenFromBackground = canOpenFromBackground,
+        microModelStatus = microModelStatus,
+        microModelBusy = microModelBusy,
+        voiceStatus = voiceStatus
+    )
+
+    private fun libraryState() = LibraryUiState(
+        query = searchQuery,
+        selectionMessage = selectionMessage,
+        selectedDocument = selectedDocument,
+        searchMessage = searchMessage,
+        searchResult = searchResult,
+        reviewMessage = reviewMessage,
+        evidenceReview = evidenceReview,
+        evidenceMessage = evidenceMessage,
+        inspectedEvidence = inspectedEvidence
+    )
 }
