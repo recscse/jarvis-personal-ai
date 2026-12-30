@@ -77,17 +77,23 @@ Format: ID, date, status, decision, reason, consequences.
 - **Recommendation:** Yes for scripts, templates and tiny synthetic fixtures; never datasets, held-out sets, recordings or weights.
 - **Blocked until decided:** committing any training script or template to this repository (spec phase P5).
 
-## D-012 — On-device neural voice (2026-12-30) — **Pending owner decision**
+## D-012 — On-device neural voice (2026-12-30) — Decided 2026-12-31: yes (owner, via chat); dependency and voice model still need a licence check (D-003) before adding
 
 - **Context:** the owner finds the Android system voice robotic. This change already helps without new dependencies: quality-first voice choice, neutral pitch/rate, sentence-by-sentence streaming speech, a voice picker. A genuinely natural voice needs a neural on-device text-to-speech engine.
 - **Question:** may JARVIS add an on-device neural TTS engine (candidate: Piper voices run through sherpa-onnx) and import a licensed voice model file chosen by the owner?
 - **Recommendation:** yes, as an optional engine behind the existing `OnDeviceVoiceController` interface. The voice model is imported by the owner like the language model (not bundled or downloaded by the app) and must be original or properly licensed (D-003). Keep Android TTS as the fallback.
 - **Blocked until decided:** adding the dependency or any voice model; cloud TTS is not an option (local-first).
 
-## D-013 — Owner's stated OTP and message behaviour (2026-12-30) — **Pending owner confirmation, extends D-004**
+## D-013 — Owner's stated OTP and message behaviour (2026-12-30) — Owner answered 2026-12-31 (see below); implementation not started
 
 - **Owner request (chat, 2026-12-30):** ask "what is the OTP?" while working on a laptop and have JARVIS tell it, including while the phone is locked; check messages on request; read calendar, contacts; place and answer calls; search and play music.
 - **Why this is not built yet:** it spans D-004 option D (speak aloud while locked, "not recommended") and option C (relay to a paired laptop). It also needs notification/SMS access, contact and call permissions, and an exact-action approval screen for calls and messages (`docs/SPECIALIST_MODELS_SPEC.md` §4.2). New tools also need a v2 tool catalog because the v1 tools hash is bound to the trained micro-models.
 - **Recommendation:** keep D-004 A+B+C (announce-only when locked, speak through paired earbuds, relay to the paired laptop); OTPs are shown or spoken on explicit request only, never persisted or logged. Calls and messages always show an exact-action approval first.
 - **Platform limit to tell the owner:** Android has no public API for closing another app; JARVIS can open apps, but not force-close them.
 - **Blocked until decided:** SMS/notification reading, OTP relay, calls, contacts, messaging, music control.
+
+### Owner answers, 2026-12-31 (chat)
+
+- Locked-phone OTP/message behaviour: the owner chose to **speak aloud even when the phone is locked** (D-004 option D, which the repo recommended against). Recorded as the owner's decision; implementation must still never persist or log codes, must speak only on an explicit request, and should keep a setting to switch to announce-only. Laptop relay (option C) remains wanted.
+- Neural voice (D-012): yes.
+- Calls and messages: confirmed **by the owner's voice** (spoken "yes") after JARVIS reads back the exact action. Open question for the implementation: a spoken yes can be said by anyone nearby or by the assistant's own audio, so it needs echo protection and an on-screen fallback.
