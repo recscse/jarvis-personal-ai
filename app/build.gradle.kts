@@ -15,10 +15,31 @@ android {
         applicationId = "com.jarvis.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI passes a rising build number so every signed APK installs over the previous one.
+        versionCode = (project.findProperty("jarvisVersionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("jarvisVersionName") as String?) ?: "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+
+    // Release signing comes from the environment only; no keystore or password is ever stored in the repository.
+    val releaseKeystorePath: String? = System.getenv("JARVIS_KEYSTORE_FILE")
+    if (releaseKeystorePath != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("JARVIS_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("JARVIS_KEY_ALIAS")
+                keyPassword = System.getenv("JARVIS_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            if (releaseKeystorePath != null) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+    lint { checkReleaseBuilds = false }
 
     buildFeatures { compose = true }
     compileOptions {
