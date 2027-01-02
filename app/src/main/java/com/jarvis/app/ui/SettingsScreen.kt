@@ -77,7 +77,7 @@ fun SettingsScreen(state: SettingsUiState, actions: JarvisActions, onBack: () ->
                 if (state.voiceChoices.isEmpty()) {
                     Hint("No offline voices found. Install a voice in Android Settings › Text-to-speech output, then reopen JARVIS. Higher quality voices sound far more natural.")
                 } else {
-                    Hint("Installed offline voices. Pick the one that sounds best; “Studio” and “High” are the most natural.")
+                    Hint("“Neural” voices are built into JARVIS (Hindi and English, fully offline) and sound the most natural. Hindi sentences automatically use the matching Hindi voice. The rest are your phone’s own voices.")
                     VoiceRow("Automatic (best quality)", null, state.currentVoiceName == null, actions)
                     state.voiceChoices.forEach { voice ->
                         VoiceRow("${voice.name} · ${voice.localeTag} · ${voice.qualityLabel}", voice.name, state.currentVoiceName == voice.name, actions)

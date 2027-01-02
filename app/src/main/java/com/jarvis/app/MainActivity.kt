@@ -59,6 +59,7 @@ import com.jarvis.app.model.LiteRtLocalConversationRuntime
 import com.jarvis.app.model.LocalModelFileStore
 import com.jarvis.app.model.MicroModelStore
 import com.jarvis.app.voice.OnDeviceVoiceController
+import com.jarvis.app.voice.neural.KokoroModels
 import com.jarvis.app.voice.WakeWordCoordinator
 import com.jarvis.app.voice.WakeWordService
 import com.jarvis.core.voice.VoiceSearchResponseFormatter
@@ -379,7 +380,8 @@ class MainActivity : ComponentActivity() {
             onLevel = { level -> runOnUiThread { micLevel = micLevel * 0.55f + level * 0.45f } },
             onPartialTranscript = { partial -> runOnUiThread { liveCaption = partial } },
             asrModels = asrModels,
-            asrLanguage = { asrLanguage }
+            asrLanguage = { asrLanguage },
+            neuralModels = KokoroModels(applicationContext)
         )
         wakeWordEnabled = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).getBoolean(KEY_WAKE_WORD, false)
         observeWakeWord()

@@ -520,3 +520,14 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - `asr/TinyAsrRecognizer.kt`: 16 kHz float microphone capture, streaming into the engine, live partial words, end-of-turn from the engine's `eou` event (fallbacks: 2.5 s quiet after speech, 7 s of nothing, 25 s max). `TinyAsrTranscript` parses commit/partial/replace/eou events. `TinyAsrModels` copies the packs out of the APK once.
 - `OnDeviceVoiceController` uses it when available; Settings shows the active engine and an English/Hindi switch.
 - NOT VERIFIED: everything native (Rust cross-build, linking, JNI) and on-device behaviour, latency, accuracy and RAM on the Vivo T3 5G until CI and a device test. The wake word still uses Android's recogniser.
+
+## 2027-01-02 — Neural voice: Kokoro-82M through sherpa-onnx (branch `feat/kokoro-neural-voice`)
+
+- Owner asked for a really good Hindi and English voice ("step by step", step 1). Decision D-015.
+- `scripts/fetch-kokoro.sh`: downloads the sherpa-onnx 1.12.40 AAR and the int8 Kokoro archive, verifies pinned SHA-256 values, keeps only the files Hindi and English need (model, voices, tokens, espeak-ng data) in git-ignored `app/src/main/assets/tts/kokoro/`, and writes licence notices. Both CI workflows run it.
+- `core/voice/NeuralVoiceCatalog.kt` (+ 5 tests): the voice list, speaker ids, Devanagari detection, and choosing the Hindi voice of the same gender for Hindi sentences.
+- `app/.../voice/neural/KokoroModels.kt`: unpacks the assets once into `filesDir/tts/kokoro` (temporary names, marker written last, redone after an app update). `KokoroSpeaker.kt`: loads the model on a worker thread, synthesises one sentence at a time with a per-sentence language switch, streams samples into a 24 kHz float `AudioTrack` while synthesis runs, reports start/done/error, and cancels instantly.
+- `OnDeviceVoiceController`: uses the neural voice when chosen (default under "Automatic") and loaded; otherwise Android's voice. Neural voices appear first in the Settings voice list. Logs carry timings and type names only, never text.
+- NOT VERIFIED: the sandbox cannot run Gradle, so CI is the first build. NOT VERIFIED on the phone: audio quality, time to first sound, memory, Hindi pronunciation, and whether the library honours the per-call language setting.
+- Next (step 2): read SMS and notifications aloud, including OTP on request, per D-013.
+

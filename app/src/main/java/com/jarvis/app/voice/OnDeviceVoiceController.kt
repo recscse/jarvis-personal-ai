@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -13,6 +15,9 @@ import android.speech.tts.Voice
 import android.util.Log
 import com.jarvis.app.asr.TinyAsrModels
 import com.jarvis.app.asr.TinyAsrRecognizer
+import com.jarvis.app.voice.neural.KokoroModels
+import com.jarvis.app.voice.neural.KokoroSpeaker
+import com.jarvis.core.voice.NeuralVoiceCatalog
 import com.jarvis.core.voice.SpokenSentenceStream
 import com.jarvis.core.voice.SpokenText
 import java.util.Locale
@@ -45,7 +50,9 @@ class OnDeviceVoiceController(
     /** Bundled offline speech models; null or unavailable means Android's on-device recogniser is used instead. */
     private val asrModels: TinyAsrModels? = null,
     /** Language of the bundled recogniser for the next turn. */
-    private val asrLanguage: () -> TinyAsrModels.Language = { TinyAsrModels.Language.ENGLISH }
+    private val asrLanguage: () -> TinyAsrModels.Language = { TinyAsrModels.Language.ENGLISH },
+    /** Bundled neural voice (Kokoro); null or not bundled means Android's speech engine speaks instead. */
+    neuralModels: KokoroModels? = null
 ) {
     private val appContext = context.applicationContext
     private var speechRecognizer: SpeechRecognizer? = null
@@ -54,6 +61,8 @@ class OnDeviceVoiceController(
     private var selectedOfflineVoice: Voice? = null
     private var destroyed = false
     private var tinyAsrListening = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val neural: KokoroSpeaker? = neuralModels?.takeIf { it.bundled() }?.let { KokoroSpeaker(it) }
     private val tinyAsr: TinyAsrRecognizer? = asrModels?.takeIf { it.available().isNotEmpty() }?.let { models ->
         TinyAsrRecognizer(
             models = models,
@@ -86,6 +95,12 @@ class OnDeviceVoiceController(
     @Volatile private var streamOpen = false
 
     init {
+        neural?.warmUp { ok ->
+            mainHandler.post {
+                if (destroyed) return@post
+                onStatus(if (ok) "Offline voice ready (neural)." else "The neural voice could not start, so the system voice is used.")
+            }
+        }
         textToSpeech = TextToSpeech(appContext) { status ->
             if (destroyed) return@TextToSpeech
             if (status != TextToSpeech.SUCCESS) {
@@ -100,18 +115,37 @@ class OnDeviceVoiceController(
     fun isListening(): Boolean = speechRecognizer != null || tinyAsrListening
 
     /** True when an offline voice is configured, so speech will play and later report completion. */
-    fun canSpeak(): Boolean = !destroyed && ttsReady && selectedOfflineVoice != null
+    fun canSpeak(): Boolean = !destroyed && (neuralVoiceNow() != null || (ttsReady && selectedOfflineVoice != null))
+
+    /** The neural voice the owner chose (or the default under "Automatic"); null when a system voice is chosen or none is bundled. */
+    private fun neuralChoice(): NeuralVoiceCatalog.Voice? {
+        if (neural == null || !neural.isAvailable()) return null
+        val name = settings.preferredVoiceName ?: return NeuralVoiceCatalog.default
+        return NeuralVoiceCatalog.byPrefName(name)
+    }
+
+    /** The neural voice to use right now: chosen, and already loaded. Until it is loaded the system voice fills in. */
+    private fun neuralVoiceNow(): NeuralVoiceCatalog.Voice? = neuralChoice()?.takeIf { neural?.isReady() == true }
 
     /** Installed offline voices for the language families JARVIS supports, best first. */
     fun voiceChoices(): List<VoiceChoice> {
-        val engine = textToSpeech ?: return emptyList()
-        if (!ttsReady) return emptyList()
-        return settings.usableVoices(engine.voices.orEmpty(), Locale.getDefault())
-            .sortedWith(compareBy<Voice>({ -it.quality }, { it.latency }, { it.name }))
-            .map { VoiceChoice(it.name, it.locale.toLanguageTag(), qualityLabel(it.quality), it.quality) }
+        val neuralChoices = if (neural?.isAvailable() == true) {
+            NeuralVoiceCatalog.ENGLISH.map { VoiceChoice(it.prefName, it.localeTag, "Neural: ${it.label}", NEURAL_QUALITY) }
+        } else {
+            emptyList()
+        }
+        val engine = textToSpeech
+        val system = if (engine == null || !ttsReady) {
+            emptyList()
+        } else {
+            settings.usableVoices(engine.voices.orEmpty(), Locale.getDefault())
+                .sortedWith(compareBy<Voice>({ -it.quality }, { it.latency }, { it.name }))
+                .map { VoiceChoice(it.name, it.locale.toLanguageTag(), qualityLabel(it.quality), it.quality) }
+        }
+        return neuralChoices + system
     }
 
-    fun currentVoiceName(): String? = selectedOfflineVoice?.name
+    fun currentVoiceName(): String? = neuralChoice()?.prefName ?: selectedOfflineVoice?.name
 
     /** Applies new voice settings (voice, rate, pitch) and re-selects the voice. */
     fun updateSettings(newSettings: VoiceSettings) {
@@ -219,6 +253,7 @@ class OnDeviceVoiceController(
         generation++
         pending.set(0)
         streamOpen = true
+        neural?.cancel()
         textToSpeech?.stop()
     }
 
@@ -227,6 +262,10 @@ class OnDeviceVoiceController(
         if (destroyed) return
         val spoken = SpokenText.clean(text)
         if (spoken.isEmpty()) return
+        neuralVoiceNow()?.let { chosen ->
+            speakNeural(spoken, chosen)
+            return
+        }
         val engine = textToSpeech
         if (!ttsReady || engine == null || selectedOfflineVoice == null) {
             onStatus("No installed offline text-to-speech voice is available. The result remains visible on screen.")
@@ -239,6 +278,33 @@ class OnDeviceVoiceController(
             pending.decrementAndGet()
             onError("Offline speech output failed. The result remains visible on screen.")
         }
+    }
+
+    private fun speakNeural(spoken: String, chosen: NeuralVoiceCatalog.Voice) {
+        val engine = neural ?: return
+        val speaking = generation
+        pending.incrementAndGet()
+        engine.speak(
+            text = spoken,
+            voice = NeuralVoiceCatalog.voiceFor(spoken, chosen),
+            speed = settings.speechRate,
+            onStart = { if (speaking == generation && !destroyed) onStatus("Speaking…") },
+            onDone = {
+                if (speaking == generation && !destroyed && pending.decrementAndGet() <= 0) {
+                    pending.set(0)
+                    if (!streamOpen) {
+                        onStatus("Ready")
+                        onSpeechFinished()
+                    }
+                }
+            },
+            onError = {
+                if (speaking == generation && !destroyed) {
+                    pending.decrementAndGet()
+                    this@OnDeviceVoiceController.onError("Offline speech output failed. The result remains visible on screen.")
+                }
+            }
+        )
     }
 
     /** Closes the reply. [onSpeechFinished] fires once everything queued has played (immediately if nothing is queued). */
@@ -265,6 +331,7 @@ class OnDeviceVoiceController(
         generation++
         pending.set(0)
         streamOpen = false
+        neural?.cancel()
         textToSpeech?.stop()
     }
 
@@ -272,6 +339,7 @@ class OnDeviceVoiceController(
         if (destroyed) return
         destroyed = true
         tinyAsr?.release()
+        neural?.release()
         releaseRecognizer()
         textToSpeech?.stop()
         textToSpeech?.shutdown()
@@ -290,7 +358,10 @@ class OnDeviceVoiceController(
         val selected = settings.selectVoice(voices, deviceLocale)
         if (selected == null) {
             ttsReady = false
-            onStatus("No installed offline text-to-speech voice is available. Install a voice pack to enable spoken replies.")
+            // With the bundled neural voice there is nothing for the owner to install, so say nothing.
+            if (neural?.isAvailable() != true) {
+                onStatus("No installed offline text-to-speech voice is available. Install a voice pack to enable spoken replies.")
+            }
             return
         }
         val languageStatus = engine.setLanguage(selected.locale)
@@ -366,5 +437,8 @@ class OnDeviceVoiceController(
         else -> "Speech recognition failed (code $error)."
     }
 
-    private companion object { const val VOICE_TAG = "JarvisVoice" }
+    private companion object {
+        const val VOICE_TAG = "JarvisVoice"
+        const val NEURAL_QUALITY = 1000
+    }
 }

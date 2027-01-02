@@ -50,6 +50,9 @@ jobs:
       - name: Build the TinyASR speech engine and fetch its models
         run: scripts/build-tinyasr.sh
 
+      - name: Fetch the neural voice (Kokoro) and its runtime
+        run: scripts/fetch-kokoro.sh
+
       - name: Set up Gradle (uses the repository wrapper)
         uses: gradle/actions/setup-gradle@v6
 
