@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.content.ComponentName
 import android.content.Intent
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -76,10 +77,13 @@ import com.jarvis.core.conversation.ConversationOrchestrator
 import com.jarvis.core.orchestration.CentralTaskEntry
 import com.jarvis.core.orchestration.CentralTaskEntryResult
 import com.jarvis.app.tools.PhoneControlTools
+import com.jarvis.app.tools.MessageTools
 import com.jarvis.app.tools.PhoneInfoTools
+import com.jarvis.core.routing.DefaultToolRules
 import com.jarvis.core.routing.RuleRouter
 import com.jarvis.core.routing.TurnRouter
 import com.jarvis.core.tools.JarvisToolCatalog
+import com.jarvis.core.tools.ReplyComposer
 import com.jarvis.core.tools.ToolSchemaExporter
 import com.jarvis.core.conversation.toConversationEvidence
 
@@ -93,6 +97,7 @@ private const val TOOL_REQUESTED_LABEL = "Sent to Android · result not confirme
 private const val SETTINGS_PREFS = "jarvis_settings"
 private const val KEY_USE_GPU = "use_gpu"
 private const val KEY_WAKE_WORD = "wake_word_enabled"
+private const val KEY_OTP_LOCKED = "otp_when_locked"
 private const val KEY_ASR_LANGUAGE = "asr_language"
 /** Time given to the wake-word recogniser to release the microphone before the app starts its own session. */
 private const val MICROPHONE_HANDOFF_MILLIS = 400L
@@ -149,6 +154,9 @@ class MainActivity : ComponentActivity() {
     /** True from a voice request until the recogniser reports back, so wake listening releases the microphone first. */
     private var voiceStarting by mutableStateOf(false)
     private var wakeWordEnabled by mutableStateOf(false)
+    /** Owner choice D-013: speak a requested one-time code even while the phone is locked. Default on, as chosen. */
+    private var otpWhenLocked by mutableStateOf(true)
+    private var notificationAccessTick by mutableStateOf(0)
     private var wakeServiceState by mutableStateOf(WakeWordCoordinator.ServiceState.STOPPED)
     private var wakeStatus by mutableStateOf("")
     private var canOpenFromBackground by mutableStateOf(false)
@@ -309,20 +317,22 @@ class MainActivity : ComponentActivity() {
         )
         val taskDao = database.jarvisDao()
         // Phone tools: only tools with an executor on this device are routable (SPECIALIST_MODELS_SPEC §4, phases P2–P3).
-        val toolCatalog = JarvisToolCatalog.v1()
+        val toolCatalog = JarvisToolCatalog.v2()
         val phoneInfoTools = PhoneInfoTools(applicationContext, toolCatalog)
-        val toolBindings = phoneInfoTools.bindings() + PhoneControlTools(applicationContext, toolCatalog).bindings()
+        val toolBindings = phoneInfoTools.bindings() + PhoneControlTools(applicationContext, toolCatalog).bindings() +
+            MessageTools(applicationContext, toolCatalog).bindings()
         val callableTools = toolCatalog.only(toolBindings.map { it.spec.modelName }.toSet())
         // Micro-models are trained against the full exported tool list, so they must carry this exact hash (spec §3.1).
-        microModelStore = MicroModelStore(applicationContext, ToolSchemaExporter().toolsHash(toolCatalog))
+        microModelStore = MicroModelStore(applicationContext, ToolSchemaExporter().toolsHash(JarvisToolCatalog.v1()))
         microModelStatus = describeMicroModels()
         centralTaskEntry = CentralTaskEntry(
             repository = com.jarvis.app.data.RoomTaskRepository(taskDao),
             journal = com.jarvis.app.data.RoomExecutionJournal(taskDao),
             conversation = conversationOrchestrator,
-            toolRouter = TurnRouter(listOf(RuleRouter(callableTools))),
+            toolRouter = TurnRouter(listOf(RuleRouter(callableTools, DefaultToolRules.v2()))),
             toolBindings = toolBindings,
-            isDeviceLocked = phoneInfoTools::isDeviceLocked
+            isDeviceLocked = phoneInfoTools::isDeviceLocked,
+            replyComposer = ReplyComposer(speakSecretWhenLocked = { otpWhenLocked })
         )
         modelFileStore.savedModel()?.let { savedModel ->
             modelFileName = modelFileStore.savedModelDisplayName() ?: savedModel.name
@@ -384,6 +394,7 @@ class MainActivity : ComponentActivity() {
             neuralModels = KokoroModels(applicationContext)
         )
         wakeWordEnabled = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).getBoolean(KEY_WAKE_WORD, false)
+        otpWhenLocked = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).getBoolean(KEY_OTP_LOCKED, true)
         observeWakeWord()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -403,6 +414,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        notificationAccessTick++ // re-check notification access after returning from Android settings
         WakeWordCoordinator.setUiVisible(true)
         canOpenFromBackground = Settings.canDrawOverlays(this)
         if (wakeWordEnabled) {
@@ -878,6 +890,13 @@ class MainActivity : ComponentActivity() {
             }
         },
         onToggleWakeWord = { changeWakeWord(!wakeWordEnabled) },
+        onToggleOtpWhenLocked = {
+            otpWhenLocked = !otpWhenLocked
+            getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_OTP_LOCKED, otpWhenLocked).apply()
+        },
+        onOpenNotificationAccess = {
+            runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        },
         onAllowOverlay = { requestOpenFromBackground() },
         onPickMicroModel = { microModelPicker.launch(arrayOf("*/*")) },
         onPickDocument = { documentPicker.launch(arrayOf("application/pdf", "text/plain", "text/markdown", "text/x-markdown")) },
@@ -911,6 +930,12 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** True when the owner has switched on notification access for JARVIS in Android settings. */
+    private fun isNotificationAccessOn(): Boolean {
+        val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
+        return enabled.split(':').any { ComponentName.unflattenFromString(it)?.packageName == packageName }
+    }
+
     private fun settingsState() = SettingsUiState(
         modelFileName = modelFileName,
         modelStatus = modelStatus,
@@ -923,6 +948,8 @@ class MainActivity : ComponentActivity() {
         currentVoiceName = selectedVoiceName,
         speechRate = voiceSettings.speechRate,
         wakeWordOn = wakeWordEnabled,
+        otpWhenLocked = otpWhenLocked,
+        notificationAccessOn = notificationAccessTick >= 0 && isNotificationAccessOn(),
         wakeStatus = when {
             !wakeWordEnabled && (wakeServiceState == WakeWordCoordinator.ServiceState.FAILED ||
                 wakeServiceState == WakeWordCoordinator.ServiceState.USER_STOPPED) -> wakeStatus

@@ -16,6 +16,63 @@ object JarvisToolCatalog {
 
     fun v1(): ToolRegistry = ToolRegistry(phoneInfo() + phoneControl())
 
+    /**
+     * v1 plus the messaging tools. Micro-models stay bound to [v1] (its tools hash is unchanged); only rule routing and
+     * execution use v2, until a v2 micro-model is trained.
+     */
+    fun v2(): ToolRegistry = ToolRegistry(phoneInfo() + phoneControl() + messaging())
+
+    private fun messaging(): List<ToolSpec> = listOf(
+        ToolSpec(
+            manifest = manifest("phone.messages.read_messages", CapabilityRisk.PRIVATE_READ, SideEffectClass.NONE,
+                approval = false, allowed = setOf("from")),
+            domain = ToolDomain.PHONE_INFO,
+            modelName = "read_messages",
+            modelDescription = "Read the newest text messages aloud, optionally only from one sender.",
+            args = listOf(ArgSpec("from", ArgType.STRING, required = false, description = "sender name or number to filter by", maxLength = 32)),
+            lockTier = LockTier.PERSONAL,
+            postcondition = "The newest messages were read from the phone's SMS inbox.",
+            requiredAndroidPermissions = setOf("android.permission.READ_SMS"),
+            replyTemplates = mapOf(
+                "ok" to "{spoken}",
+                "ok_none" to "You have no new messages.",
+                "locked" to "You have {count} messages. Unlock your phone to hear them."
+            )
+        ),
+        ToolSpec(
+            manifest = manifest("phone.messages.get_otp", CapabilityRisk.PRIVATE_READ, SideEffectClass.NONE,
+                approval = false, allowed = emptySet()),
+            domain = ToolDomain.PHONE_INFO,
+            modelName = "get_otp",
+            modelDescription = "Read out the newest one-time code received in the last ten minutes.",
+            args = emptyList(),
+            lockTier = LockTier.SECRET,
+            postcondition = "The newest verification code from the last ten minutes was found in received messages.",
+            requiredAndroidPermissions = setOf("android.permission.READ_SMS"),
+            replyTemplates = mapOf(
+                "ok" to "Your code is {code}. It came from {sender}, {ago}.",
+                "ok_none" to "I don't see a verification code from the last ten minutes.",
+                "locked" to "Your phone is locked. Unlock it to hear the code."
+            )
+        ),
+        ToolSpec(
+            manifest = manifest("phone.messages.read_notifications", CapabilityRisk.PRIVATE_READ, SideEffectClass.NONE,
+                approval = false, allowed = emptySet()),
+            domain = ToolDomain.PHONE_INFO,
+            modelName = "read_notifications",
+            modelDescription = "Read out recent notifications from chat and other apps.",
+            args = emptyList(),
+            lockTier = LockTier.PERSONAL,
+            postcondition = "Recent notifications were read from the notification listener.",
+            replyTemplates = mapOf(
+                "ok" to "{spoken}",
+                "ok_none" to "You have no new notifications.",
+                "no_access" to "I need notification access first. Open JARVIS settings and turn on notification access.",
+                "locked" to "You have {count} notifications. Unlock your phone to hear them."
+            )
+        )
+    )
+
     private fun phoneInfo(): List<ToolSpec> = listOf(
         info("get_time", "Current local time on the phone.", "The current local time was read from the device clock.",
             mapOf("ok" to "It's {time}.")),

@@ -85,7 +85,7 @@ Format: ID, date, status, decision, reason, consequences.
 - **Blocked until decided:** adding the dependency or any voice model; cloud TTS is not an option (local-first).
 - **Update 2027-01-02:** see D-015 — Kokoro-82M through sherpa-onnx was chosen over Piper, and is bundled rather than imported.
 
-## D-013 — Owner's stated OTP and message behaviour (2026-12-30) — Owner answered 2026-12-31 (see below); implementation not started
+## D-013 — Owner's stated OTP and message behaviour (2026-12-30) — Owner answered 2026-12-31 (see below); messages, OTP and notifications implemented by D-016 (2027-01-02); laptop relay and message sending not started
 
 - **Owner request (chat, 2026-12-30):** ask "what is the OTP?" while working on a laptop and have JARVIS tell it, including while the phone is locked; check messages on request; read calendar, contacts; place and answer calls; search and play music.
 - **Why this is not built yet:** it spans D-004 option D (speak aloud while locked, "not recommended") and option C (relay to a paired laptop). It also needs notification/SMS access, contact and call permissions, and an exact-action approval screen for calls and messages (`docs/SPECIALIST_MODELS_SPEC.md` §4.2). New tools also need a v2 tool catalog because the v1 tools hash is bound to the trained micro-models.
@@ -116,4 +116,13 @@ Format: ID, date, status, decision, reason, consequences.
 - **Fallback:** if the runtime or model is missing or fails to load, Android's text-to-speech is used exactly as before. While the neural voice loads on first launch the system voice covers.
 - **Size:** the APK grows by about 150 MB (total roughly 260 MB). Play Store delivery would need an asset pack; not relevant to sideloading.
 - **Not verified:** quality, speed and memory on the Vivo T3 5G; that sherpa-onnx honours the per-sentence language switch for Hindi; Hinglish written in Roman letters is spoken with the English voice.
+
+## D-016 — Messages, one-time codes and notifications (2027-01-02 session) — Approved by owner in chat ("build it … read the messages, chats, OTP")
+
+- **Tools (catalogue v2, read-only, no approval):** `read_messages` (unread SMS from the last 3 days, optionally from one sender), `get_otp` (newest code in SMS or notifications from the last 10 minutes), `read_notifications` (last 30 notifications seen by the listener). v1 is unchanged, so imported micro-models keep their `tools_hash`; only rule routing and execution use v2.
+- **Permissions:** `READ_SMS` is requested on first use (runtime permission). Notification reading needs the owner to switch on notification access in Android settings; without it JARVIS says so. No INTERNET permission was added; the notification list is memory only (30 items, cleared when the listener stops).
+- **Privacy rules kept:** message text and codes are never logged, stored in the journal or sent anywhere; codes are spoken digit by digit; long messages are trimmed and links are not read aloud.
+- **Locked phone (owner's choice in D-013):** messages and notifications are never read while locked (the reply says to unlock). A requested one-time code IS spoken while locked, because the owner chose that; Settings has a switch to keep codes behind the lock. Default is on, as chosen. The repository's recommendation (announce only) still stands and the switch is the way to follow it.
+- **Limits, stated plainly:** senders are read as the number or sender ID, not the contact name (contacts permission not requested yet). Android 15+ hides codes from notification listeners, so codes are found through the SMS inbox. Sideloaded installs may need "Allow restricted settings" in App info before Android lets JARVIS have notification access. JARVIS does not open over the lock screen, so hands-free reading while locked depends on wake-word handling and is NOT VERIFIED.
+- **Not included:** sending messages or replying, WhatsApp-style chat history (only notifications), calls and contacts, laptop relay.
 
