@@ -511,3 +511,12 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - Not done, by design (see D-004, D-012, D-013): neural TTS engine, OTP/SMS/notification reading and laptop relay, calls, contacts, messaging, music. Android cannot close other apps.
 - Tests: 11 new in `SpokenTextTest` (hand-traced).
 - NOT VERIFIED locally: the sandbox could not reach Gradle/Maven/Google hosts, so `:core:test`, `:app:assembleDebug` and the UI were not built or run here; CI on the pull request is the first build. NOT VERIFIED on the phone: how the new voice order sounds, wake-word + streaming speech interplay, the UI on the Vivo V2334.
+
+## 2027-01-02 — TinyASR bundled as the offline speech recogniser (branch `feat/tinyasr-offline-speech`)
+
+- Owner asked for one bundled offline recogniser (TinyASR) instead of Android's. Decision D-014.
+- `scripts/build-tinyasr.sh`: builds `libtinyasr.a` (Rust, `--features c-api`) for arm64-v8a and x86_64 at a pinned commit and downloads/unpacks the English, Hindi and VAD models into git-ignored `app/src/main/assets/asr/`. Both CI workflows run it; the signed-APK workflow therefore ships the models.
+- `app/src/main/cpp/jarvis_asr.c` + `CMakeLists.txt`: JNI bridge (load, tune to big cores, session push/finish). The CMake target is skipped when the static library is missing, so local builds without Rust still work and fall back to Android's recogniser.
+- `asr/TinyAsrRecognizer.kt`: 16 kHz float microphone capture, streaming into the engine, live partial words, end-of-turn from the engine's `eou` event (fallbacks: 2.5 s quiet after speech, 7 s of nothing, 25 s max). `TinyAsrTranscript` parses commit/partial/replace/eou events. `TinyAsrModels` copies the packs out of the APK once.
+- `OnDeviceVoiceController` uses it when available; Settings shows the active engine and an English/Hindi switch.
+- NOT VERIFIED: everything native (Rust cross-build, linking, JNI) and on-device behaviour, latency, accuracy and RAM on the Vivo T3 5G until CI and a device test. The wake word still uses Android's recogniser.

@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.jarvis.app.ui.components.ActionButton
 import com.jarvis.app.ui.components.Body
+import com.jarvis.app.ui.components.Chip
 import com.jarvis.app.ui.components.GlassCard
 import com.jarvis.app.ui.components.Hint
 import com.jarvis.app.ui.components.SectionTitle
@@ -40,6 +41,25 @@ fun SettingsScreen(state: SettingsUiState, actions: JarvisActions, onBack: () ->
                     ActionButton(if (state.useGpu) "GPU on" else "GPU off", actions.onToggleGpu, enabled = state.modelControlsEnabled)
                 }
                 Hint("JARVIS runs a .litertlm model entirely on this phone. Nothing is downloaded or sent anywhere. Start with a small quantized model and try the GPU toggle.")
+            }
+        }
+
+        SectionTitle("Listening")
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Body(state.listeningEngine)
+                if (state.asrLanguages.isNotEmpty()) {
+                    Hint("Language you speak. Switch to Hindi to talk in Hindi; it is written in Devanagari.")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.asrLanguages.forEach { option ->
+                            Chip(
+                                option.label,
+                                onClick = { actions.onPickAsrLanguage(option.code) },
+                                accent = if (option.selected) JarvisColors.Mint else JarvisColors.Cyan
+                            )
+                        }
+                    }
+                }
             }
         }
 

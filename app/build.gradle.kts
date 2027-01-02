@@ -19,7 +19,21 @@ android {
         versionCode = (project.findProperty("jarvisVersionCode") as String?)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("jarvisVersionName") as String?) ?: "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        externalNativeBuild {
+            cmake { arguments += "-DTINYASR_LIB_DIR=${projectDir}/native-libs" }
+        }
     }
+
+    // Native speech engine (TinyASR) is built by scripts/build-tinyasr.sh; the model files are read straight from the APK.
+    ndkVersion = "27.0.12077973"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    androidResources { noCompress += listOf("tzf", "onnx") }
 
     // Release signing comes from the environment only; no keystore or password is ever stored in the repository.
     val releaseKeystorePath: String? = System.getenv("JARVIS_KEYSTORE_FILE")
