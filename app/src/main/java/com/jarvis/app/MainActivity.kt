@@ -42,6 +42,8 @@ import com.jarvis.app.data.SelectedDocument
 import com.jarvis.app.model.InferenceBackend
 import com.jarvis.app.model.ModelRuntimeSettings
 import com.jarvis.app.voice.VoiceSettings
+import com.jarvis.app.asr.TinyAsrModels
+import com.jarvis.app.ui.AsrLanguageOption
 import com.jarvis.app.voice.VoicePreferences
 import com.jarvis.app.voice.VoiceChoice
 import com.jarvis.app.ui.AssistantPhase
@@ -90,6 +92,7 @@ private const val TOOL_REQUESTED_LABEL = "Sent to Android · result not confirme
 private const val SETTINGS_PREFS = "jarvis_settings"
 private const val KEY_USE_GPU = "use_gpu"
 private const val KEY_WAKE_WORD = "wake_word_enabled"
+private const val KEY_ASR_LANGUAGE = "asr_language"
 /** Time given to the wake-word recogniser to release the microphone before the app starts its own session. */
 private const val MICROPHONE_HANDOFF_MILLIS = 400L
 /** How long a wake heard while the model is still loading waits for it. */
@@ -131,6 +134,8 @@ class MainActivity : ComponentActivity() {
     private var speakWhenComplete by mutableStateOf(false)
     private var voiceSettings by mutableStateOf(VoiceSettings())
     private var micLevel by mutableFloatStateOf(0f)
+    private var asrLanguage by mutableStateOf(TinyAsrModels.Language.ENGLISH)
+    private var asrModels: TinyAsrModels? = null
     private var liveCaption by mutableStateOf("")
     private var notice by mutableStateOf("")
     private var voiceChoiceList by mutableStateOf(emptyList<VoiceChoice>())
@@ -329,6 +334,10 @@ class MainActivity : ComponentActivity() {
             pdfExtractor = PdfDocumentExtractor(applicationContext)
         )
         voiceSettings = VoicePreferences.load(getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE))
+        asrModels = TinyAsrModels(applicationContext)
+        asrLanguage = TinyAsrModels.Language.entries.firstOrNull {
+            it.code == getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).getString(KEY_ASR_LANGUAGE, null)
+        } ?: TinyAsrModels.Language.ENGLISH
         voiceController = OnDeviceVoiceController(
             context = applicationContext,
             onStatus = { status ->
@@ -368,7 +377,9 @@ class MainActivity : ComponentActivity() {
             onSpeechFinished = { runOnUiThread { continueConversation() } },
             onNoSpeech = { message -> runOnUiThread { handleNoSpeech(message) } },
             onLevel = { level -> runOnUiThread { micLevel = micLevel * 0.55f + level * 0.45f } },
-            onPartialTranscript = { partial -> runOnUiThread { liveCaption = partial } }
+            onPartialTranscript = { partial -> runOnUiThread { liveCaption = partial } },
+            asrModels = asrModels,
+            asrLanguage = { asrLanguage }
         )
         wakeWordEnabled = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).getBoolean(KEY_WAKE_WORD, false)
         observeWakeWord()
@@ -858,6 +869,12 @@ class MainActivity : ComponentActivity() {
             VoicePreferences.saveRate(getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE), rate)
             applyVoiceSettings(voiceSettings.copy(speechRate = rate))
         },
+        onPickAsrLanguage = { code ->
+            TinyAsrModels.Language.entries.firstOrNull { it.code == code }?.let { language ->
+                asrLanguage = language
+                getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).edit().putString(KEY_ASR_LANGUAGE, code).apply()
+            }
+        },
         onToggleWakeWord = { changeWakeWord(!wakeWordEnabled) },
         onAllowOverlay = { requestOpenFromBackground() },
         onPickMicroModel = { microModelPicker.launch(arrayOf("*/*")) },
@@ -897,6 +914,9 @@ class MainActivity : ComponentActivity() {
         modelStatus = modelStatus,
         modelControlsEnabled = !modelBusy && !taskEntryBusy && !conversationMode,
         useGpu = useGpu,
+        listeningEngine = if (voiceController?.usesBundledRecognizer() == true) "Bundled TinyASR (offline, streaming)"
+            else "Android on-device recogniser (this build has no bundled speech models)",
+        asrLanguages = asrModels?.available().orEmpty().map { AsrLanguageOption(it.code, it.label, it == asrLanguage) },
         voiceChoices = voiceChoiceList,
         currentVoiceName = selectedVoiceName,
         speechRate = voiceSettings.speechRate,

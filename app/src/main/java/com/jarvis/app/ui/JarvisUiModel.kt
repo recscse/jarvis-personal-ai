@@ -31,11 +31,16 @@ data class HomeUiState(
 )
 
 @Immutable
+data class AsrLanguageOption(val code: String, val label: String, val selected: Boolean)
+
+@Immutable
 data class SettingsUiState(
     val modelFileName: String,
     val modelStatus: String,
     val modelControlsEnabled: Boolean,
     val useGpu: Boolean,
+    val listeningEngine: String,
+    val asrLanguages: List<AsrLanguageOption>,
     val voiceChoices: List<VoiceChoice>,
     val currentVoiceName: String?,
     val speechRate: Float,
@@ -71,6 +76,7 @@ class JarvisActions(
     val onPickModel: () -> Unit,
     val onToggleGpu: () -> Unit,
     val onPickVoice: (String?) -> Unit,
+    val onPickAsrLanguage: (String) -> Unit,
     val onPreviewVoice: () -> Unit,
     val onRateChange: (Float) -> Unit,
     val onToggleWakeWord: () -> Unit,

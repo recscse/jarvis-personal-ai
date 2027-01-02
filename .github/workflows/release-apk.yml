@@ -45,7 +45,10 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install Android SDK packages
-        run: sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0'
+        run: sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
+
+      - name: Build the TinyASR speech engine and fetch its models
+        run: scripts/build-tinyasr.sh
 
       - name: Set up Gradle (uses the repository wrapper)
         uses: gradle/actions/setup-gradle@v6

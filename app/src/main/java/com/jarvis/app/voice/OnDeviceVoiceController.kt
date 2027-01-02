@@ -11,6 +11,8 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
+import com.jarvis.app.asr.TinyAsrModels
+import com.jarvis.app.asr.TinyAsrRecognizer
 import com.jarvis.core.voice.SpokenSentenceStream
 import com.jarvis.core.voice.SpokenText
 import java.util.Locale
@@ -39,7 +41,11 @@ class OnDeviceVoiceController(
     /** Microphone level 0..1 while listening, for the on-screen orb. Called on the main thread. */
     private val onLevel: (Float) -> Unit = {},
     /** Words recognised so far while the person is still speaking. Called on the main thread. */
-    private val onPartialTranscript: (String) -> Unit = {}
+    private val onPartialTranscript: (String) -> Unit = {},
+    /** Bundled offline speech models; null or unavailable means Android's on-device recogniser is used instead. */
+    private val asrModels: TinyAsrModels? = null,
+    /** Language of the bundled recogniser for the next turn. */
+    private val asrLanguage: () -> TinyAsrModels.Language = { TinyAsrModels.Language.ENGLISH }
 ) {
     private val appContext = context.applicationContext
     private var speechRecognizer: SpeechRecognizer? = null
@@ -47,6 +53,31 @@ class OnDeviceVoiceController(
     private var ttsReady = false
     private var selectedOfflineVoice: Voice? = null
     private var destroyed = false
+    private var tinyAsrListening = false
+    private val tinyAsr: TinyAsrRecognizer? = asrModels?.takeIf { it.available().isNotEmpty() }?.let { models ->
+        TinyAsrRecognizer(
+            models = models,
+            onReady = { onStatus("Listening on this device…") },
+            onLevel = { onLevel(it) },
+            onPartial = { onPartialTranscript(it) },
+            onFinal = { text ->
+                tinyAsrListening = false
+                onStatus("Processing speech on this device…")
+                onTranscript(text)
+            },
+            onNoSpeech = {
+                tinyAsrListening = false
+                onNoSpeech("I did not hear a clear phrase. Please try again.")
+            },
+            onError = { message ->
+                tinyAsrListening = false
+                this.onError(message)
+            }
+        )
+    }
+
+    /** True when the bundled TinyASR engine (not Android's recogniser) handles listening. */
+    fun usesBundledRecognizer(): Boolean = tinyAsr != null
 
     // Speech queue state. Utterance ids carry the generation so late callbacks from a stopped queue are ignored.
     private val pending = AtomicInteger(0)
@@ -66,7 +97,7 @@ class OnDeviceVoiceController(
         }
     }
 
-    fun isListening(): Boolean = speechRecognizer != null
+    fun isListening(): Boolean = speechRecognizer != null || tinyAsrListening
 
     /** True when an offline voice is configured, so speech will play and later report completion. */
     fun canSpeak(): Boolean = !destroyed && ttsReady && selectedOfflineVoice != null
@@ -91,6 +122,12 @@ class OnDeviceVoiceController(
     fun startListening() {
         if (destroyed) return
         stopSpeaking()
+        val bundled = tinyAsr
+        if (bundled != null && asrModels != null && asrModels.available().contains(asrLanguage())) {
+            onStatus("Starting speech engine…")
+            tinyAsrListening = bundled.start(asrLanguage())
+            return
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             !SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
         ) {
@@ -160,6 +197,7 @@ class OnDeviceVoiceController(
     }
 
     fun stopListening() {
+        if (tinyAsrListening) { tinyAsr?.stop(); return }
         val recognizer = speechRecognizer ?: return
         try {
             recognizer.stopListening()
@@ -170,6 +208,7 @@ class OnDeviceVoiceController(
 
     fun cancelListening() {
         onLevel(0f)
+        if (tinyAsrListening) { tinyAsrListening = false; tinyAsr?.cancel() }
         releaseRecognizer()
     }
 
@@ -232,6 +271,7 @@ class OnDeviceVoiceController(
     fun shutdown() {
         if (destroyed) return
         destroyed = true
+        tinyAsr?.release()
         releaseRecognizer()
         textToSpeech?.stop()
         textToSpeech?.shutdown()

@@ -97,3 +97,11 @@ Format: ID, date, status, decision, reason, consequences.
 - Locked-phone OTP/message behaviour: the owner chose to **speak aloud even when the phone is locked** (D-004 option D, which the repo recommended against). Recorded as the owner's decision; implementation must still never persist or log codes, must speak only on an explicit request, and should keep a setting to switch to announce-only. Laptop relay (option C) remains wanted.
 - Neural voice (D-012): yes.
 - Calls and messages: confirmed **by the owner's voice** (spoken "yes") after JARVIS reads back the exact action. Open question for the implementation: a spoken yes can be said by anyone nearby or by the assistant's own audio, so it needs echo protection and an on-screen fallback.
+
+## D-014 — Bundled offline speech recognition: TinyASR (2026-01-02 session) — Approved by owner in chat ("34 MB it can be inbuilt")
+
+- **Decision:** bundle Telegram's TinyASR (dkaraush/tinyasr, pinned to commit `8fe38eb`, Apache-2.0 since 2026-12-29 — verify `LICENSE` at the pinned commit; earlier releases were GPL-3.0) as the primary speech recogniser. English (`en.tzf`), Hindi/Marathi/Urdu (`hi-mr-ur.tzf`) and Silero VAD (MIT) are fetched from Telegram's Hugging Face repo by `scripts/build-tinyasr.sh` at build time and packed into the APK (about 70 MB). No download happens at run time; nothing is committed to git.
+- **Why:** offline, streaming (live words, end-of-turn detection), much better Hindi than the device recogniser according to the project's own published benchmark (NOT VERIFIED on the owner's voice/phone).
+- **Fallback:** if the native library or models are missing from a build, JARVIS uses Android's on-device recogniser exactly as before.
+- **Limits:** one language per turn (chosen in Settings); about 120 MiB RAM while loaded; Hindi is written in Devanagari; Hinglish (English words inside Hindi) not yet validated. Language auto-detection (tinylid) is a later step.
+- **Supply chain:** engine built from source in CI at a pinned commit; model file SHA-256 values are printed in the build log and stored as `assets/asr/SHA256SUMS.txt`. Pinning the expected hashes is a follow-up once the first build records them.
