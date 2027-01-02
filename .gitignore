@@ -9,3 +9,6 @@ app/native-libs/
 app/src/main/assets/asr/
 app/src/main/cpp/include/tinyasr.h
 build/tinyasr-src/
+app/libs/
+app/src/main/assets/tts/
+build/kokoro-work/

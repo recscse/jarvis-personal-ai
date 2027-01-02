@@ -33,7 +33,7 @@ android {
             version = "3.22.1"
         }
     }
-    androidResources { noCompress += listOf("tzf", "onnx") }
+    androidResources { noCompress += listOf("tzf", "onnx", "bin") }
 
     // Release signing comes from the environment only; no keystore or password is ever stored in the repository.
     val releaseKeystorePath: String? = System.getenv("JARVIS_KEYSTORE_FILE")
@@ -73,6 +73,8 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")
+    // Neural voice runtime (sherpa-onnx, pinned and hash-checked by scripts/fetch-kokoro.sh).
+    implementation(files("libs/sherpa-onnx-1.12.40.aar"))
     implementation("androidx.room:room-runtime:2.7.0")
     implementation("androidx.room:room-ktx:2.7.0")
     ksp("androidx.room:room-compiler:2.7.0")

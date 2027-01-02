@@ -83,6 +83,7 @@ Format: ID, date, status, decision, reason, consequences.
 - **Question:** may JARVIS add an on-device neural TTS engine (candidate: Piper voices run through sherpa-onnx) and import a licensed voice model file chosen by the owner?
 - **Recommendation:** yes, as an optional engine behind the existing `OnDeviceVoiceController` interface. The voice model is imported by the owner like the language model (not bundled or downloaded by the app) and must be original or properly licensed (D-003). Keep Android TTS as the fallback.
 - **Blocked until decided:** adding the dependency or any voice model; cloud TTS is not an option (local-first).
+- **Update 2027-01-02:** see D-015 — Kokoro-82M through sherpa-onnx was chosen over Piper, and is bundled rather than imported.
 
 ## D-013 — Owner's stated OTP and message behaviour (2026-12-30) — Owner answered 2026-12-31 (see below); implementation not started
 
@@ -105,3 +106,14 @@ Format: ID, date, status, decision, reason, consequences.
 - **Fallback:** if the native library or models are missing from a build, JARVIS uses Android's on-device recogniser exactly as before.
 - **Limits:** one language per turn (chosen in Settings); about 120 MiB RAM while loaded; Hindi is written in Devanagari; Hinglish (English words inside Hindi) not yet validated. Language auto-detection (tinylid) is a later step.
 - **Supply chain:** engine built from source in CI at a pinned commit; model file SHA-256 values are printed in the build log and stored as `assets/asr/SHA256SUMS.txt`. Pinning the expected hashes is a follow-up once the first build records them.
+
+## D-015 — Bundled neural voice: Kokoro-82M (int8) through sherpa-onnx (2027-01-02 session) — Approved by owner in chat ("Do these here… step by step")
+
+- **Decision:** bundle the `kokoro-int8-multi-lang-v1_0` model (Hindi and English; about 155 MB unpacked) and the sherpa-onnx 1.12.40 Android runtime. `scripts/fetch-kokoro.sh` downloads both in CI and checks pinned SHA-256 values (runtime AAR `a7699d6a…`, model archive `986f8279…`); nothing is committed to git. Files are unpacked once into app-private storage on first use.
+- **Voice:** default is `bm_george` (calm British male); seven English voices can be chosen in Settings. Devanagari sentences automatically use the Hindi voice of the same gender (`hm_omega` id 33, `hf_alpha` id 31). Speaker ids were read from the model's own metadata. No real person's voice is imitated (D-003).
+- **Why 1.12.40 and not the newest sherpa-onnx:** from v2.0.0 the runtime no longer contains espeak-ng, which Hindi text needs for pronunciation (the Kotlin API marks `dataDir` and `lang` as ignored from v2). Moving to v2 needs an external Hindi phonemizer (a separate task).
+- **Licences (D-003 check):** Kokoro weights Apache-2.0; sherpa-onnx Apache-2.0; **espeak-ng is GPL-3.0-or-later and is compiled into the sherpa-onnx library.** Distributing an APK that contains it means the app as a whole should be released under a GPL-3.0-compatible licence with source available. The repository has no LICENSE file yet, and the owner intends to open-source JARVIS, so this is recorded as an open item: **choose the project licence (GPL-3.0 or AGPL-3.0 fit; MIT or Apache-2.0 alone do not cover the combined app).** Notices ship in `assets/tts/kokoro/licenses/`.
+- **Fallback:** if the runtime or model is missing or fails to load, Android's text-to-speech is used exactly as before. While the neural voice loads on first launch the system voice covers.
+- **Size:** the APK grows by about 150 MB (total roughly 260 MB). Play Store delivery would need an asset pack; not relevant to sideloading.
+- **Not verified:** quality, speed and memory on the Vivo T3 5G; that sherpa-onnx honours the per-sentence language switch for Hindi; Hinglish written in Roman letters is spoken with the English voice.
+
