@@ -21,11 +21,17 @@ class ReplyComposer(
     private val failureReply: String = "Sorry, I couldn't do that.",
     private val doneReply: String = "Done.",
     private val requestedFallback: String = "I've asked your phone to do that, but I couldn't confirm it.",
-    private val unlockReply: String = "Please unlock your phone to hear that."
+    private val unlockReply: String = "Please unlock your phone to hear that.",
+    /**
+     * Owner choice D-013: when true, SECRET-tier replies (a one-time code read on explicit request) are still spoken
+     * while the phone is locked. Default false, which keeps every restricted reply behind the lock.
+     */
+    private val speakSecretWhenLocked: () -> Boolean = { false }
 ) {
     fun compose(spec: ToolSpec, execution: ExecutionResult, verification: VerificationResult, deviceLocked: Boolean): String {
         val succeeded = execution.status == ExecutionStatus.SUCCEEDED
-        if (deviceLocked && spec.lockTier in RESTRICTED_WHEN_LOCKED) {
+        val restricted = spec.lockTier == LockTier.PERSONAL || (spec.lockTier == LockTier.SECRET && !speakSecretWhenLocked())
+        if (deviceLocked && restricted) {
             if (!succeeded || verification.status != VerificationStatus.VERIFIED) return failureReply
             return spec.replyTemplates[ToolSpec.LOCKED]?.let { fill(it, execution.output) } ?: unlockReply
         }
@@ -64,7 +70,6 @@ class ReplyComposer(
         /** Executor output key selecting a specific template, e.g. "ok_charging". */
         const val REPLY_KEY = "reply_key"
         private val PLACEHOLDER = Regex("\\{([a-z][a-z0-9_]*)\\}")
-        private val RESTRICTED_WHEN_LOCKED = setOf(LockTier.PERSONAL, LockTier.SECRET)
         private val SUCCESS_KEYS = setOf(ToolSpec.OK, ToolSpec.REQUESTED, ToolSpec.LOCKED)
     }
 }

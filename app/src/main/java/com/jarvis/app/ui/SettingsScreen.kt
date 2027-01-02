@@ -107,6 +107,26 @@ fun SettingsScreen(state: SettingsUiState, actions: JarvisActions, onBack: () ->
             }
         }
 
+        SectionTitle("Messages and codes")
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Hint("Ask “read my messages”, “what’s my OTP” or “read my notifications”. Messages are read from your phone only when you ask, and are never stored, logged or sent anywhere.")
+                ActionButton(
+                    if (state.otpWhenLocked) "OTP: speak aloud even when locked (on)" else "OTP: announce only when locked (on)",
+                    actions.onToggleOtpWhenLocked, primary = false
+                )
+                Hint(
+                    if (state.otpWhenLocked) "While the phone is locked, JARVIS will read out a code if you ask for it. Anyone nearby can hear it. Tap to keep codes behind the lock."
+                    else "While the phone is locked, JARVIS will only say that a code is waiting. Unlock to hear it. Tap to allow speaking codes when locked."
+                )
+                ActionButton(
+                    if (state.notificationAccessOn) "Notification access: on" else "Turn on notification access",
+                    actions.onOpenNotificationAccess, primary = !state.notificationAccessOn
+                )
+                Hint("Needed only for “read my notifications” (chat apps and others). If Android says access is restricted, open JARVIS in App info, tap the three dots and choose “Allow restricted settings”, then try again.")
+            }
+        }
+
         SectionTitle("Phone micro-models (experimental)")
         GlassCard(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

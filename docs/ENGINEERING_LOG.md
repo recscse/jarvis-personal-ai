@@ -531,3 +531,11 @@ Inspect the newest CI run for the latest PR #3 head. Get `:core:test` and `:app:
 - NOT VERIFIED: the sandbox cannot run Gradle, so CI is the first build. NOT VERIFIED on the phone: audio quality, time to first sound, memory, Hindi pronunciation, and whether the library honours the per-call language setting.
 - Next (step 2): read SMS and notifications aloud, including OTP on request, per D-013.
 
+## 2027-01-02 — Messages, OTP and notifications (branch `feat/messages-otp-notifications`)
+
+- Owner asked what JARVIS can do and for it to read messages, chats and OTPs. Audit: v1 has 13 capabilities (time, date, battery, storage, network, next alarm, today's calendar, open app, alarm, timer, torch, settings page) plus document search; no messages, contacts, calls, files search, screen control or web. Decision D-016.
+- Core: `JarvisToolCatalog.v2()` (+3 tools), `DefaultToolRules.v2()` (English, Hindi, Hinglish; `open_app` stays last), `messages/OtpExtractor` (digits only, rejects amounts, account numbers, phone numbers and dates, returns nothing when unsure), `messages/MessageSpeech` (ages, sender reading, summary), `ReplyComposer(speakSecretWhenLocked)`.
+- App: `tools/MessageTools` (SMS inbox via `Telephony.Sms.Inbox`, notification list), `messages/JarvisNotificationListener` + `NotificationStore` (memory only), manifest `READ_SMS` and the listener service, Settings section "Messages and codes" (locked-OTP switch, notification access shortcut).
+- Tests: 16 OTP cases (also checked with Java's regex engine, 16/16), speech formatting, routing for about 25 phrases in three languages, lock behaviour with the owner switch.
+- NOT VERIFIED: the sandbox cannot run Gradle or the app; CI is the first build. On the phone: SMS permission flow and restricted-settings behaviour on Android 16, notification capture, Hindi recognition of these phrases, spoken quality of the reply.
+

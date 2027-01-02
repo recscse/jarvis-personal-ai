@@ -18,6 +18,13 @@ object DefaultToolRules {
         setAlarm(now), setTimer(), torch(), openSettings(), openApp()
     )
 
+    /** v1 plus messages, OTP and notifications. `open_app` must stay last, because it matches almost any "… kholo". */
+    fun v2(now: () -> LocalTime = LocalTime::now): List<ToolRule> {
+        val base = v1(now)
+        check(base.last().modelName == "open_app") { "open_app must be the last v1 rule" }
+        return base.dropLast(1) + listOf(readMessages(), getOtp(), readNotifications()) + base.last()
+    }
+
     private fun rule(name: String, vararg patterns: String, args: (MatchResult) -> Map<String, String>? = { emptyMap() }) =
         ToolRule(name, patterns.map { Regex(it) }, args)
 
@@ -180,6 +187,56 @@ object DefaultToolRules {
             // Long or sentence-like objects ("open a bank account at sbi") are not app names.
             if (name.split(' ').size > MAX_APP_NAME_WORDS) null else mapOf("app" to name)
         }
+    )
+
+    // ---- Batch B: messages, OTP, notifications ----
+
+    private const val NEW = "(new |latest |recent |unread )?"
+
+    private fun readMessages() = rule(
+        "read_messages",
+        "(read|check|show) (me )?(my )?${NEW}(messages|message|texts|text messages|sms)( to me)?",
+        "(do i have|have i got|are there) (any )?${NEW}(messages|texts|sms)",
+        "(any|got any) ${NEW}(messages|texts|sms)",
+        "whats (my |the )?(new|latest|last) (message|text|sms)",
+        "read (my )?(last|latest|newest) (message|text|sms)",
+        "(read|check|show) (my )?(messages|message|texts|text|sms) from (?<slot>[a-z0-9 ]{1,32})",
+        "(any )?(messages|message|texts|text|sms) from (?<slot>[a-z0-9 ]{1,32})",
+        "(mere |meri |mera )?(naye |naya |new |latest )?(messages|message|msg|msgs|sms)( ko)? (padho|padh ke sunao|padhkar sunao|sunao|dikhao|check karo)",
+        "(mujhe )?(mere |mera )?(naye |naya )?(messages|message|msg|sms) (padh ke sunao|padhkar sunao|sunao)",
+        "koi (naya )?(message|msg|sms) aaya( hai)?",
+        "(mere |meri )?(messages|message|msg) (kya )?aaye( hain| hai)?",
+        "(?<slot>[a-z0-9 ]{1,32}) ka (message|msg|sms) (padho|sunao|dikhao|aaya hai kya)",
+        "(मेरे |मेरा )?(नए |नया )?(मैसेज|संदेश|एसएमएस) (प(ढ\u093C?|\u095D)ो|प(ढ\u093C?|\u095D) कर सुनाओ|सुनाओ|दिखाओ|चेक करो)",
+        "कोई (नया )?(मैसेज|संदेश|एसएमएस) आया( है)?",
+        args = { match -> match.slot()?.let { mapOf("from" to it) } ?: emptyMap() }
+    )
+
+    private fun getOtp() = rule(
+        "get_otp",
+        "(whats|what is) (my |the )?(latest |last |new )?(otp|verification code|code)",
+        "(read|tell me|give me|show|check) (me )?(my |the )?(latest |last |new )?(otp|verification code)",
+        "(do i have|did i get|have i got|is there) (an |any |a )?(new )?(otp|verification code)",
+        "(any|got an?) (new )?(otp|verification code)",
+        "(my |the )?(latest |last |new )?(otp|verification code)",
+        "(otp|code) (kya|kaun sa) (hai|aaya)",
+        "(mera |meri )?(latest |last |naya )?otp (kya hai|padho|sunao|dikhao|check karo)",
+        "(mera |meri )?(latest |last |naya )?otp",
+        "otp aaya( kya| hai)?",
+        "(मेरा |मेरी )?(नया |आखिरी )?(ओटीपी|ओ टी पी) (क्या है|प(ढ\u093C?|\u095D)ो|सुनाओ|दिखाओ)",
+        "(मेरा |मेरी )?(ओटीपी|ओ टी पी)",
+        "कोई (ओटीपी|ओ टी पी) आया( है)?"
+    )
+
+    private fun readNotifications() = rule(
+        "read_notifications",
+        "(read|check|show) (me )?(my )?(new |latest |recent |unread )?notifications( to me)?",
+        "(whats|what is) (in )?(my )?(new |latest )?notifications",
+        "(do i have|are there|any) (any )?(new )?notifications",
+        "(mere |meri )?(naye |new )?notifications? (padho|sunao|dikhao|check karo|batao)",
+        "koi (naya )?notification aaya( hai)?",
+        "(मेरे |मेरी )?(नए )?(नोटिफिकेशन|नोटिफ़िकेशन) (प(ढ\u093C?|\u095D)ो|सुनाओ|दिखाओ|बताओ)",
+        "कोई (नया )?(नोटिफिकेशन|नोटिफ़िकेशन) आया( है)?"
     )
 
     private const val MAX_APP_NAME_WORDS = 3
